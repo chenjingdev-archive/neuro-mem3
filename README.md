@@ -114,8 +114,8 @@ Use `pnpm neuro inspect state --session <sessionId>` and `pnpm neuro inspect eve
 
 `src/mcp/server.ts` exposes the same session turn services through a frontend-neutral stdio MCP server.
 Build the shipped entrypoint with `pnpm run build`, then spawn `node dist/mcp/server.js`.
-Use `NEURO_MEM_ROOT_DIR=/absolute/path` when tests or embeddings need the runtime rooted somewhere other than the repo.
-This slice intentionally stops at the reusable server boundary; host-specific client wiring and visible frontend UAT belong to S03.
+Use `NEURO_MEM_ROOT_DIR=/absolute/path` only when tests or embeddings intentionally need the runtime rooted somewhere other than the repo.
+Codex and Claude Code stay thin hosts over this existing `prepare` / `commit` / `inspect` seam; do not add frontend-specific runtime branches, tools, or storage paths.
 
 ### MCP tool semantics
 
@@ -124,10 +124,73 @@ This slice intentionally stops at the reusable server boundary; host-specific cl
 - `inspect` reads persisted `state` or bounded recent `events` for one session without mutation. MCP clients should call `inspect` instead of reading `data/sessions/<sessionId>/...` directly.
 - Keep `pnpm neuro inspect state --session <sessionId>` and `pnpm neuro inspect events --session <sessionId> -n 1` as the parity and drift-debug surface when MCP results need comparison against persisted artifacts.
 
+### Host setup for Codex and Claude Code
+
+The repo-owned host guidance lives in `AGENTS.md` for Codex and `CLAUDE.md` for Claude Code.
+Both hosts must use the same session protocol over the existing backend seam:
+
+- Use the existing MCP server named `neuro`.
+- Keep one stable `sessionId` per visible multi-turn flow.
+- Call `prepare` before any visible turns for that `sessionId`.
+- Call `commit` for each visible `user` and `assistant` turn on that same `sessionId`.
+- Reserve `inspect` for debug/parity with explicit `sessionId` plus target (`state` or `events`).
+- Do not read runtime files directly from the host; use `inspect`, `pnpm neuro inspect state --session <sessionId>`, and `pnpm neuro inspect events --session <sessionId> -n 1` for parity.
+
+#### `sessionId` validity rules
+
+Copy the source-of-truth rules from `src/core/paths.ts::validateSessionId()` exactly:
+
+- `sessionId` must not be blank.
+- `sessionId` must not include surrounding whitespace.
+- `sessionId` must not contain path separators or traversal tokens.
+- `sessionId` must use only letters, numbers, hyphens, and underscores.
+- Regex boundary: `/^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$/`
+
+#### Codex global config
+
+Add the server to `~/.codex/config.toml` with an absolute built entrypoint path plus repo `cwd`:
+
+```toml
+[mcp_servers.neuro]
+command = "node"
+args = ["/absolute/path/to/neuro-mem/dist/mcp/server.js"]
+cwd = "/absolute/path/to/neuro-mem"
+```
+
+- Keep the entrypoint absolute because the global Codex config does not live in this repo.
+- Run `pnpm run build` after TypeScript changes so `dist/mcp/server.js` stays current.
+
+#### Claude Code project config
+
+This repo ships the project-local Claude Code wrapper in `.mcp.json`:
+
+```json
+{
+  "mcpServers": {
+    "neuro": {
+      "command": "node",
+      "args": ["dist/mcp/server.js"]
+    }
+  }
+}
+```
+
+- Keep the top-level `mcpServers` wrapper.
+- Keep `args` exactly `["dist/mcp/server.js"]`.
+- Do not set `NEURO_MEM_ROOT_DIR` for normal repo-local usage.
+
+#### Troubleshooting and parity
+
+- if `neuro` does not appear, run `pnpm run build` and confirm Codex still points at an absolute `dist/mcp/server.js` path with `cwd`, or that Claude still has the repo-owned `.mcp.json`
+- if a host reports invalid `inspect` arguments, rerun with an explicit `sessionId`, target `state` or `events`, and a small `limit` such as `1` for events
+- do not read runtime files directly from the host; use `inspect`, `pnpm neuro inspect state --session <sessionId>`, and `pnpm neuro inspect events --session <sessionId> -n 1`
+- run `node scripts/verify-frontend-setup.mjs` and `node scripts/verify-codex-visible-flow.mjs` when host setup or parity behavior drifts
+
 ### MCP local verification path
 
 - run `pnpm run build` and then `node dist/mcp/server.js` to confirm the built stdio entrypoint starts cleanly
 - run `node scripts/verify-mcp-session-tools.mjs` to mechanically prove tool discovery, invalid-input failures, prepare no-write behavior, commit/inspect parity, and cross-session isolation
+- run `node scripts/verify-frontend-setup.mjs` to mechanically prove Codex/Claude host docs and `.mcp.json` stay aligned with the session protocol
 - compare MCP `prepare`/`commit`/`inspect` results against `pnpm neuro turn --session <sessionId> "<content...>"` and the CLI inspect commands when investigating drift
 
 ## Instant node specification

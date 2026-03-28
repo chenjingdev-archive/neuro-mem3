@@ -30,14 +30,12 @@ async function expectAbsent(relativePath, label, tokens) {
   }
 }
 
-async function expectPathMissing(relativePath, label) {
+async function expectPathPresent(relativePath, label) {
   try {
     await access(new URL(`../${relativePath}`, import.meta.url));
   } catch {
-    return;
+    throw new Error(`${relativePath} is missing: ${label}`);
   }
-
-  throw new Error(`${relativePath} unexpectedly exists: ${label}`);
 }
 
 const checks = [
@@ -66,13 +64,62 @@ const checks = [
       '`pnpm run build`',
       '`node dist/mcp/server.js`',
       '`NEURO_MEM_ROOT_DIR=/absolute/path`',
-      'This slice intentionally stops at the reusable server boundary; host-specific client wiring and visible frontend UAT belong to S03.',
+      'Codex and Claude Code stay thin hosts over this existing `prepare` / `commit` / `inspect` seam; do not add frontend-specific runtime branches, tools, or storage paths.',
       '`prepare` reads the latest bounded session packet without mutating runtime files.',
       '`commit` validates one visible `user` or `assistant` turn, persists the dialogue + tick update for that session, and returns the latest bounded `ContextPacket`.',
       '`inspect` reads persisted `state` or bounded recent `events` for one session without mutation. MCP clients should call `inspect` instead of reading `data/sessions/<sessionId>/...` directly.',
       '`pnpm neuro inspect state --session <sessionId>` and `pnpm neuro inspect events --session <sessionId> -n 1` as the parity and drift-debug surface',
       'node scripts/verify-mcp-session-tools.mjs',
     ],
+  },
+  {
+    file: 'README.md',
+    label: 'host setup docs',
+    tokens: [
+      '### Host setup for Codex and Claude Code',
+      '`AGENTS.md`',
+      '`CLAUDE.md`',
+      '#### Codex global config',
+      '#### Claude Code project config',
+      '#### Troubleshooting and parity',
+      'node scripts/verify-frontend-setup.mjs',
+      'node scripts/verify-codex-visible-flow.mjs',
+      'Use the existing MCP server named `neuro`.',
+      'Keep one stable `sessionId` per visible multi-turn flow.',
+    ],
+  },
+  {
+    file: 'AGENTS.md',
+    label: 'Codex host surface tokens',
+    tokens: [
+      'Use the existing MCP server named `neuro`.',
+      'Keep one stable `sessionId` per visible multi-turn flow.',
+      'Call `prepare` before any visible turns for that `sessionId`.',
+      'Call `commit` for each visible `user` and `assistant` turn on that same `sessionId`.',
+      'Reserve `inspect` for debug/parity with explicit `sessionId` plus target (`state` or `events`).',
+      '[mcp_servers.neuro]',
+      'args = ["/absolute/path/to/neuro-mem/dist/mcp/server.js"]',
+      'cwd = "/absolute/path/to/neuro-mem"',
+    ],
+  },
+  {
+    file: 'CLAUDE.md',
+    label: 'Claude host surface tokens',
+    tokens: [
+      'Use the existing MCP server named `neuro`.',
+      'Keep one stable `sessionId` per visible multi-turn flow.',
+      'Call `prepare` before any visible turns for that `sessionId`.',
+      'Call `commit` for each visible `user` and `assistant` turn on that same `sessionId`.',
+      'Reserve `inspect` for debug/parity with explicit `sessionId` plus target (`state` or `events`).',
+      '"mcpServers": {',
+      '"command": "node"',
+      '"args": ["dist/mcp/server.js"]',
+    ],
+  },
+  {
+    file: '.mcp.json',
+    label: 'Claude project wrapper tokens',
+    tokens: ['"mcpServers"', '"neuro"', '"command": "node"', '"args": ["dist/mcp/server.js"]'],
   },
   {
     file: 'src/core/paths.ts',
@@ -226,11 +273,32 @@ const checks = [
       'Preserved failing MCP fixtures',
     ],
   },
+  {
+    file: 'scripts/verify-frontend-setup.mjs',
+    label: 'host setup drift guard coverage',
+    tokens: [
+      'sharedProtocolTokens',
+      'Keep one stable `sessionId` per visible multi-turn flow.',
+      '~/.codex/config.toml',
+      'cwd = "/absolute/path/to/neuro-mem"',
+      'parseJson',
+      'mcpServers',
+      'dist/mcp/server.js',
+      'state.json',
+      'events.jsonl',
+      'dialogue.jsonl',
+    ],
+  },
 ];
 
 for (const check of checks) {
   await expectContains(check.file, check.label, check.tokens);
 }
+
+await expectPathPresent('AGENTS.md', 'Codex host instructions should be repo-owned in S03.');
+await expectPathPresent('CLAUDE.md', 'Claude host instructions should be repo-owned in S03.');
+await expectPathPresent('.mcp.json', 'Claude project MCP config should be repo-owned in S03.');
+await expectPathPresent('scripts/verify-frontend-setup.mjs', 'host setup drift guard should exist in S03.');
 
 await expectAbsent('README.md', 'legacy singleton mutable path docs', [
   'data/state.json',
@@ -238,9 +306,13 @@ await expectAbsent('README.md', 'legacy singleton mutable path docs', [
   'data/dialogue.jsonl',
 ]);
 
-await expectAbsent('README.md', 'host-specific MCP setup claims', ['.mcp.json', 'Codex', 'Claude']);
-await expectPathMissing('.mcp.json', 'host-specific MCP config should remain deferred to S03.');
+await expectAbsent('README.md', 'stale S02 host deferral wording', [
+  'This slice intentionally stops at the reusable server boundary; host-specific client wiring and visible frontend UAT belong to S03.',
+]);
+
+await expectAbsent('src/mcp/server.ts', 'frontend-specific runtime instructions', ['Codex', 'Claude', 'AGENTS.md', 'CLAUDE.md', '.mcp.json']);
+await expectAbsent('src/mcp/tools.ts', 'frontend-specific runtime branching', ['Codex', 'Claude', 'AGENTS.md', 'CLAUDE.md', '.mcp.json']);
 
 console.log(
-  'Verified session-scoped runtime boundaries plus the neutral MCP server contract across README, core ownership, storage usage, CLI delegation, MCP tool surfaces, and live verifiers.',
+  'Verified session-scoped runtime boundaries plus the S03 host surfaces: README/AGENTS/CLAUDE/.mcp.json are required, frontend setup drift guards exist, and the runtime/tool seams remain neutral.',
 );
