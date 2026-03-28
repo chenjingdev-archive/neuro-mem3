@@ -204,6 +204,45 @@ The next local-first tier sits between instant sensors and future external APIs.
   - review this spec and confirm the cost stays `medium`, the output is capped to one short fragment, and sparse-memory behavior explicitly falls back to other nodes or `silence`
   - when implemented later, add a fixture with no memory files and verify the loop still completes without a `memory-fragment` stimulus
 
+### `workspace-change`
+
+- **Source**: planned local workspace scan that combines the persisted `workspaceSnapshot` slot in `RuntimeState` (`src/core/types.ts`, saved by `src/storage/state-store.ts`) with a fresh read of `git status --short --untracked-files=normal` and file metadata (`mtimeMs`, existence) under the repo root. It should stay local-first and must not depend on GitHub/GitLab APIs or a long-lived file watcher.
+- **Cost**: `medium`
+- **Why medium**: unlike instant sensors, this node may ask Git for working-tree status and stat multiple candidate paths before deduping against the last snapshot. That is still local and bounded, but it is not a constant-time tail read.
+- **Meaningful change promotion rule**:
+  - promote tracked modifications, adds, deletes, or renames in meaning-bearing paths such as `src/`, `scripts/`, `README.md`, `data/memories/`, and `data/words.txt`
+  - promote a newly seen untracked file when it lands in a meaning-bearing path and is not hidden/generated noise
+  - promote a path whose `mtimeMs` advanced after `workspaceSnapshot.lastObservedAt` even before it becomes a committed Git delta, so purely local edits can surface in the loop
+  - collapse multiple eligible paths into one workspace digest instead of emitting one stimulus per file
+- **Noise suppression**:
+  - ignore the runtime's own persistence churn in `data/state.json` and `data/events.jsonl`
+  - ignore `data/dialogue.jsonl` for this node because `recent-dialogue` already turns dialogue edits into a dedicated stimulus
+  - ignore generated or editor-only noise such as `.gsd/`, `dist/`, `node_modules/`, `.DS_Store`, swap files, logs, and temp/cache directories
+  - if only ignored paths changed, treat the scan as no meaningful workspace change
+- **No-change / silence behavior**:
+  - if the normalized `changedFiles` + `untrackedFiles` set is empty after filtering, return no result
+  - if the current normalized snapshot matches the previous snapshot exactly, return no result rather than repeating the same stimulus every tick
+  - still advance `lastObservedAt` when a scan finishes so future `mtime` comparisons stay anchored locally
+  - the scheduler should fall back to other instant nodes or `silence`; a clean repo is normal, not an error
+- **Raw value shape**: one short digest string summarizing the meaningful delta, for example `tracked=2; untracked=1; paths=README.md, src/core/loop.ts, scripts/verify-workspace-change-spec.mjs`. Keep paths relative to repo root and cap the list to the first few representative entries.
+- **Output bound**:
+  - emit one workspace digest per tick at most
+  - keep the summary short enough to inspect directly inside `TickEvent.stimuli[]`
+  - prefer counts plus 1-3 representative relative paths over a full file listing
+- **Stimulus sentence shape**: `작업공간 변화 감지: {rawValue}`
+- **Reflection interaction**:
+  - gives the loop local situational awareness about in-progress implementation work without redefining the product around Git
+  - should pair well with `time`, `introspection`, or `memory-fragment`, but repeated identical workspace deltas should not accumulate reflection debt
+  - a large but low-signal churn burst should still collapse to one bounded stimulus or no stimulus after filtering
+- **Graceful degradation contract**:
+  - if Git is unavailable, the directory is not a repo, or `git status` fails, degrade to filesystem-only detection using `mtimeMs` and new-file existence in the meaning-bearing paths
+  - if `stat` fails for one candidate path, skip that path and continue scanning the rest
+  - if the scan finds no meaningful delta, return no result and let the loop continue without blocking
+- **Local verification path**:
+  - run `node scripts/verify-runtime-boundaries.mjs` and confirm the existing `workspaceSnapshot` ownership in `src/core/types.ts` and `src/storage/state-store.ts` still passes
+  - run `node scripts/verify-workspace-change-spec.mjs` and confirm this section mentions Git status, file timestamps, new-file promotion, noise suppression, graceful degradation, and no-change behavior
+  - when implemented later, touch one meaningful path like `README.md` and one ignored path like `data/events.jsonl`, then confirm only the meaningful path appears in the emitted `workspace-change` stimulus
+
 ## Core boundary map
 
 | Runtime artifact | Owning module boundary | Why it owns it |
@@ -217,7 +256,7 @@ The next local-first tier sits between instant sensors and future external APIs.
 | Sensor acquisition | `src/sensors/*.sensor.ts` | Each sensor file owns one concrete acquisition rule and returns `SensorResult`. |
 | Words corpus surface | `src/core/paths.ts` → `data/words.txt`, consumed by `src/sensors/random-word.sensor.ts` | Path ownership stays central; sensor ownership stays on reading/parsing the corpus. |
 | Memory fragment surface | `src/core/paths.ts` → `data/memories/` | The path is reserved now so later memory sensors land in a known place without redefining storage layout. |
-| Workspace snapshot slot | `src/core/types.ts` + `src/storage/state-store.ts` | The shape lives in core types; persistence lives in the state store as part of `RuntimeState`. |
+| Workspace snapshot slot | `src/core/types.ts` + `src/storage/state-store.ts` | The shape lives in core types; persistence lives in the state store as part of `RuntimeState`; future `workspace-change` sensing should diff against this slot instead of inventing a second cache. |
 
 This leaves one owner per runtime artifact. When a new sensor or store is added, it should extend one of these boundaries rather than invent a second source of truth.
 
