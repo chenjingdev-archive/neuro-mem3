@@ -156,6 +156,54 @@ Each sensor returns `SensorResult` from `src/core/types.ts`:
   - confirm the sole stimulus has `nodeId === "silence"` and `stimulus === "의미 있는 새 자극 없음"`
   - confirm `reflection` equals the silence-specific fallback sentence
 
+## Planned medium node specification
+
+The next local-first tier sits between instant sensors and future external APIs. These nodes may read more local material or do bounded retrieval work, but they still have to preserve the loop's fast-fail character.
+
+### `memory-fragment`
+
+- **Source**: local markdown files under `data/memories/*.md` via `context.paths.memoriesDir` from `src/core/paths.ts`. The current sample file is `data/memories/today.md`; future work may swap this directory read for a memory store without changing the node contract.
+- **Cost**: `medium`
+- **Why medium**: unlike `recent-dialogue`, this node has to scan multiple local notes, split them into candidate sentences, and rank them against the active topic and recent loop residue. It stays local-first, but it is more than a constant-time tail read.
+- **Input assumptions**:
+  - each memory file is plain text or markdown that can be reduced to short prose lines or sentences
+  - markdown structure (`#`, `-`, emphasis) may exist, but retrieval should score text content, not headings alone
+  - the node reads only local files for MVP; no network lookup or embedding service is required
+- **Candidate extraction rule**:
+  - normalize each file into sentence-like spans by splitting on line breaks and sentence punctuation
+  - discard blank spans and spans shorter than a useful thought fragment
+  - keep the original sentence text; do not paraphrase at sensor level
+- **Selection rule**:
+  - score candidates by a bounded local heuristic over three signals:
+    1. **Recency** — prefer files modified most recently, or the latest memory-store timestamp when a store exists later
+    2. **Repetition / reinforcement** — prefer fragments that echo the current `activeTopic`, recent dialogue terms, or recently repeated concerns strongly enough to be relevant
+    3. **Residual topic** — prefer fragments that mention adjacent but not identical wording around the current topic, so the node can widen context slightly instead of only mirroring the same phrase
+  - choose at most one top fragment for MVP; ties break toward the more recent file
+  - if no candidate clears a minimal relevance threshold, treat the node as a miss rather than emitting weak filler
+- **Raw value shape**: one exact sentence or short phrase excerpted from memory, with optional lightweight provenance such as the source filename handled outside the user-facing stimulus if needed later. The raw memory text itself should remain short enough to inspect directly in `TickEvent.stimuli[]`.
+- **Output bound**:
+  - emit exactly one fragment
+  - target a single sentence
+  - hard cap at roughly 140 characters or two short clauses; trim rather than spill multiple sentences
+  - never dump an entire markdown note or list block into one stimulus
+- **Stimulus sentence shape**: `기억의 파편: {rawValue}`
+- **Reflection interaction**:
+  - acts as a medium-cost topical nudge, not as the dominant product abstraction
+  - should help the reflection reconnect the active topic to older local residue without turning the loop into journaling
+  - if a stronger instant stimulus already carries the same wording, the scheduler may skip `memory-fragment` to avoid repetition debt
+- **Sparse / absence behavior**:
+  - if `data/memories/` is missing, empty, or only contains unusable fragments, the node returns no result and the scheduler continues with instant nodes or `silence`
+  - absence is normal and should not be logged as a hard failure for MVP
+  - malformed individual files should be skipped locally while leaving the rest of the directory readable
+- **Graceful degradation contract**:
+  - on sparse memory, the runtime should degrade to `recent-dialogue`, `random-word`, `introspection`, or `silence` without blocking the tick
+  - on overly long memory text, truncate to the output cap instead of leaking large note bodies into reflection
+  - on ambiguous matches, prefer no fragment over a low-confidence fragment
+- **Local verification path**:
+  - inspect `data/memories/*.md` and confirm the node contract stays local-first and does not require external services
+  - review this spec and confirm the cost stays `medium`, the output is capped to one short fragment, and sparse-memory behavior explicitly falls back to other nodes or `silence`
+  - when implemented later, add a fixture with no memory files and verify the loop still completes without a `memory-fragment` stimulus
+
 ## Core boundary map
 
 | Runtime artifact | Owning module boundary | Why it owns it |
