@@ -1,4 +1,4 @@
-import { readFile } from 'node:fs/promises';
+import { access, readFile } from 'node:fs/promises';
 
 const cache = new Map();
 
@@ -30,6 +30,16 @@ async function expectAbsent(relativePath, label, tokens) {
   }
 }
 
+async function expectPathMissing(relativePath, label) {
+  try {
+    await access(new URL(`../${relativePath}`, import.meta.url));
+  } catch {
+    return;
+  }
+
+  throw new Error(`${relativePath} unexpectedly exists: ${label}`);
+}
+
 const checks = [
   {
     file: 'README.md',
@@ -48,6 +58,23 @@ const checks = [
     ],
   },
   {
+    file: 'README.md',
+    label: 'neutral MCP contract docs',
+    tokens: [
+      '## MCP session server contract',
+      '`src/mcp/server.ts` exposes the same session turn services through a frontend-neutral stdio MCP server.',
+      '`pnpm run build`',
+      '`node dist/mcp/server.js`',
+      '`NEURO_MEM_ROOT_DIR=/absolute/path`',
+      'This slice intentionally stops at the reusable server boundary; host-specific client wiring and visible frontend UAT belong to S03.',
+      '`prepare` reads the latest bounded session packet without mutating runtime files.',
+      '`commit` validates one visible `user` or `assistant` turn, persists the dialogue + tick update for that session, and returns the latest bounded `ContextPacket`.',
+      '`inspect` reads persisted `state` or bounded recent `events` for one session without mutation. MCP clients should call `inspect` instead of reading `data/sessions/<sessionId>/...` directly.',
+      '`pnpm neuro inspect state --session <sessionId>` and `pnpm neuro inspect events --session <sessionId> -n 1` as the parity and drift-debug surface',
+      'node scripts/verify-mcp-session-tools.mjs',
+    ],
+  },
+  {
     file: 'src/core/paths.ts',
     label: 'session-aware path ownership tokens',
     tokens: [
@@ -55,9 +82,9 @@ const checks = [
       'validateSessionId',
       'sessionsDir',
       'sessionDir',
-      "state.json",
-      "events.jsonl",
-      "dialogue.jsonl",
+      'state.json',
+      'events.jsonl',
+      'dialogue.jsonl',
       'wordsFile',
       'memoriesDir',
     ],
@@ -133,6 +160,44 @@ const checks = [
     tokens: ['paths.dialogueFile', 'ensureParentDirectory(paths.dialogueFile)', 'appendDialogueMessage'],
   },
   {
+    file: 'src/mcp/server.ts',
+    label: 'neutral MCP server seam tokens',
+    tokens: [
+      "name: 'neuro-mem-session'",
+      'getSessionMcpServerOptionsFromEnv',
+      'NEURO_MEM_ROOT_DIR',
+      'createSessionMcpServer',
+      'registerSessionTools',
+      'StdioServerTransport',
+      'Only prepare, commit, and inspect are exposed by this server.',
+    ],
+  },
+  {
+    file: 'src/mcp/tools.ts',
+    label: 'session MCP tool mapping tokens',
+    tokens: [
+      'handlePrepareTool',
+      'handleCommitTool',
+      'handleInspectTool',
+      'sessionToolDefinitions',
+      'registerSessionTools',
+      'createStructuredToolResult',
+      'structuredContent',
+      'Read the latest bounded session packet without mutating runtime files.',
+      'Read persisted state or recent events for one session without mutating runtime files.',
+    ],
+  },
+  {
+    file: 'tests/mcp-session-tools.test.ts',
+    label: 'session MCP contract tests',
+    tokens: [
+      'tool definitions expose exactly prepare, commit, and inspect',
+      'prepare and inspect stay read-only for a fresh session and return empty context',
+      'tool handlers reject malformed inputs without partial writes',
+      'commit accepts assistant turns, inspect events stay bounded, and sessions stay isolated',
+    ],
+  },
+  {
     file: 'scripts/verify-session-turn-loop.mjs',
     label: 'live session verifier coverage',
     tokens: [
@@ -147,6 +212,20 @@ const checks = [
       'data/sessions',
     ],
   },
+  {
+    file: 'scripts/verify-mcp-session-tools.mjs',
+    label: 'live MCP verifier coverage',
+    tokens: [
+      "const builtServerEntrypoint = path.join(repoRoot, 'dist', 'mcp', 'server.js');",
+      "const expectedToolNames = ['commit', 'inspect', 'prepare'];",
+      'cwd: repoRoot',
+      'NEURO_MEM_ROOT_DIR: fixtureRoot',
+      'prepare fresh session',
+      'commit alpha assistant turn',
+      'assertNoCrossSessionLeak',
+      'Preserved failing MCP fixtures',
+    ],
+  },
 ];
 
 for (const check of checks) {
@@ -159,6 +238,9 @@ await expectAbsent('README.md', 'legacy singleton mutable path docs', [
   'data/dialogue.jsonl',
 ]);
 
+await expectAbsent('README.md', 'host-specific MCP setup claims', ['.mcp.json', 'Codex', 'Claude']);
+await expectPathMissing('.mcp.json', 'host-specific MCP config should remain deferred to S03.');
+
 console.log(
-  'Verified session-scoped runtime boundaries across README, core path/type ownership, storage usage, CLI delegation, and live verifier coverage.',
+  'Verified session-scoped runtime boundaries plus the neutral MCP server contract across README, core ownership, storage usage, CLI delegation, MCP tool surfaces, and live verifiers.',
 );

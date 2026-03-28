@@ -110,6 +110,26 @@ Use `pnpm neuro inspect state --session <sessionId>` and `pnpm neuro inspect eve
 - inspect `data/sessions/alpha-contract/` and `data/sessions/beta-contract/` to confirm state/event/dialogue files stay isolated per session
 - run `node scripts/verify-session-turn-loop.mjs` to mechanically prove invalid-session rejection, multi-session isolation, and bounded packet output
 
+## MCP session server contract
+
+`src/mcp/server.ts` exposes the same session turn services through a frontend-neutral stdio MCP server.
+Build the shipped entrypoint with `pnpm run build`, then spawn `node dist/mcp/server.js`.
+Use `NEURO_MEM_ROOT_DIR=/absolute/path` when tests or embeddings need the runtime rooted somewhere other than the repo.
+This slice intentionally stops at the reusable server boundary; host-specific client wiring and visible frontend UAT belong to S03.
+
+### MCP tool semantics
+
+- `prepare` reads the latest bounded session packet without mutating runtime files. A fresh session returns `hasContext: false` and `packet: null` without creating `data/sessions/<sessionId>/`.
+- `commit` validates one visible `user` or `assistant` turn, persists the dialogue + tick update for that session, and returns the latest bounded `ContextPacket`.
+- `inspect` reads persisted `state` or bounded recent `events` for one session without mutation. MCP clients should call `inspect` instead of reading `data/sessions/<sessionId>/...` directly.
+- Keep `pnpm neuro inspect state --session <sessionId>` and `pnpm neuro inspect events --session <sessionId> -n 1` as the parity and drift-debug surface when MCP results need comparison against persisted artifacts.
+
+### MCP local verification path
+
+- run `pnpm run build` and then `node dist/mcp/server.js` to confirm the built stdio entrypoint starts cleanly
+- run `node scripts/verify-mcp-session-tools.mjs` to mechanically prove tool discovery, invalid-input failures, prepare no-write behavior, commit/inspect parity, and cross-session isolation
+- compare MCP `prepare`/`commit`/`inspect` results against `pnpm neuro turn --session <sessionId> "<content...>"` and the CLI inspect commands when investigating drift
+
 ## Instant node specification
 
 The current instant-tier catalogue is defined in `src/nodes/registry.ts` and executed through `src/core/loop.ts`.
@@ -369,5 +389,3 @@ tick
 - Silence is a valid node result, not an error case or missing data.
 - Reflection stays short; this is a loop engine, not a journaling system.
 - Memory is one possible input source, not the product definition.
-y is one possible input source, not the product definition.
-duct definition.
