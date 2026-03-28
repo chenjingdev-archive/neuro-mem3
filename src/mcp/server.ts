@@ -18,7 +18,7 @@ export function getSessionMcpServerOptionsFromEnv(env: NodeJS.ProcessEnv = proce
 export function createSessionMcpServer(options: SessionToolHandlerOptions = {}): McpServer {
   const server = new McpServer(SERVER_INFO, {
     instructions:
-      'Use prepare to read bounded session context, commit to persist one visible turn, and inspect to read persisted state or recent events. Only prepare, commit, and inspect are exposed by this server.',
+      'Use one stable sessionId per visible flow. Call prepare first to read bounded session context, commit each visible user or assistant turn for that same sessionId, and use inspect only with an explicit sessionId plus target ("state" or "events"). When inspecting events, prefer a small limit such as 1. Only prepare, commit, and inspect are exposed by this server.',
   });
 
   registerSessionTools(server, options);
