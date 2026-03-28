@@ -46,6 +46,7 @@ const checks = [
       'data/sessions/<sessionId>/state.json',
       'data/sessions/<sessionId>/events.jsonl',
       'data/sessions/<sessionId>/dialogue.jsonl',
+      'data/sessions/<sessionId>/external/weather.json',
       'pnpm neuro turn --session <sessionId> "<content...>"',
       'pnpm neuro inspect state --session <sessionId>',
       'pnpm neuro inspect events --session <sessionId> -n 1',
@@ -89,6 +90,74 @@ const checks = [
     ],
   },
   {
+    file: 'README.md',
+    label: 'shipped memory-fragment docs',
+    tokens: [
+      '## Local medium node specification',
+      '`memory-fragment`, `workspace-change`, and bounded `question-gen` are now implemented local medium-tier paths.',
+      '### `memory-fragment`',
+      'pnpm run test -- tests/memory-fragment.sensor.test.ts',
+      'node scripts/verify-memory-fragment-runtime.mjs',
+      'prefers `null` over low-confidence filler',
+    ],
+  },
+  {
+    file: 'README.md',
+    label: 'shipped workspace-change docs',
+    tokens: [
+      '### `workspace-change`',
+      'run `pnpm run test -- tests/workspace-change.sensor.test.ts tests/workspace-change.runtime.test.ts`',
+      'node scripts/verify-workspace-change-spec.mjs',
+      'node scripts/verify-workspace-change-runtime.mjs',
+      'ignored `data/sessions/` churn suppression',
+    ],
+  },
+  {
+    file: 'README.md',
+    label: 'shipped question-gen docs',
+    tokens: [
+      '### `question-gen`',
+      'implemented in-process question builder',
+      'buildQuestion()',
+      'duplicate `question-gen` entry inside `TickEvent.stimuli[]`',
+      'pnpm run test -- tests/question-gen.test.ts tests/session-turn-service.test.ts tests/mcp-session-tools.test.ts',
+      'node scripts/verify-question-gen-runtime.mjs',
+    ],
+  },
+  {
+    file: 'README.md',
+    label: 'shipped weather docs',
+    tokens: [
+      '## External weather pilot',
+      '`weather` is now the first shipped external node.',
+      '### `weather`',
+      'pnpm neuro weather set --session <sessionId> "<location...>"',
+      'pnpm neuro inspect weather --session <sessionId>',
+      'data/sessions/<sessionId>/external/weather.json',
+      'fresh TTL: 30 minutes',
+      'stale-read window: up to 6 hours',
+      'failure cooldown: 30 minutes',
+      'selfState.externalStimulusDebt',
+      'node scripts/verify-weather-service.mjs',
+      'node scripts/verify-weather-runtime.mjs',
+      'news` and `web search` remain deferred',
+    ],
+  },
+  {
+    file: 'README.md',
+    label: 'shipped daily compression docs',
+    tokens: [
+      '## Session-scoped daily compression loop',
+      'pnpm neuro compress --session <sessionId>',
+      'data/sessions/<sessionId>/memories/daily/YYYY-MM-DD.md',
+      'state.dailyCompression',
+      'memory-fragment` reuse the current session\'s daily digests',
+      'node scripts/verify-daily-compression-service.mjs',
+      'node scripts/verify-daily-compression-runtime.mjs',
+      'node scripts/verify-daily-compression-spec.mjs',
+    ],
+  },
+  {
     file: 'AGENTS.md',
     label: 'Codex host surface tokens',
     tokens: [
@@ -126,7 +195,9 @@ const checks = [
     label: 'session-aware path ownership tokens',
     tokens: [
       'export const DEFAULT_SESSION_ID',
+      'resolveRuntimeRootDir',
       'validateSessionId',
+      'validateLocalDay',
       'sessionsDir',
       'sessionDir',
       'state.json',
@@ -134,6 +205,11 @@ const checks = [
       'dialogue.jsonl',
       'wordsFile',
       'memoriesDir',
+      'sessionMemoriesDir',
+      'sessionDailyMemoriesDir',
+      'sessionExternalDir',
+      'weatherFile',
+      'getSessionDailyDigestFile',
     ],
   },
   {
@@ -143,6 +219,17 @@ const checks = [
       'export type SessionId',
       'export type VisibleTurnRole',
       'export type VisibleTurnInput',
+      'Promise<SensorResult | null>',
+      'export type DailyCompressionState',
+      'export type WeatherConfig',
+      'export type WeatherSnapshot',
+      'export type WeatherCacheMetadata',
+      'export type WeatherStoreRecord',
+      'export type DailyDigestRecord',
+      'export type DailyCompressionResult',
+      'dailyCompression?: DailyCompressionState',
+      'export type QuestionGenerationInput',
+      'export type ReflectionBuildResult',
       'export type ContextPacketStimulus',
       'export type ContextPacketSummary',
       'export type ContextPacket',
@@ -155,11 +242,61 @@ const checks = [
     label: 'session loop seam tokens',
     tokens: [
       'export type RunTickForSessionInput',
+      'export type RunTickOptions',
       'export async function runTickForSession',
       'const context: RuntimeContext',
+      'const emittedNodeIds: string[] = [];',
+      'const attemptedSensorIds: string[] = [];',
+      'function nextExternalStimulusDebt',
+      'let emittedExpensiveNode = false;',
+      'observeWeather(context)',
+      'attemptedSensorIds.push(node.sensor.id);',
+      'if (!sensorResult) {',
       'await saveState(paths, updatedState);',
       'await appendEvent(paths, event);',
       'getRuntimePaths(sessionId)',
+    ],
+  },
+  {
+    file: 'src/nodes/registry.ts',
+    label: 'registered medium/external-node tokens',
+    tokens: [
+      'workspaceChangeSensor',
+      "id: 'workspace-change'",
+      '작업공간 변화 감지:',
+      'memoryFragmentSensor',
+      "id: 'memory-fragment'",
+      '기억의 파편:',
+      'weatherSensor',
+      "id: 'weather'",
+      '날씨 감지:',
+    ],
+  },
+  {
+    file: 'src/reflection/reflect.ts',
+    label: 'bounded question-generation seam tokens',
+    tokens: [
+      'const MAX_QUESTION_LENGTH = 90;',
+      'function chooseQuestionTarget',
+      'function shouldAskLoopHealthQuestion',
+      'export function normalizeQuestionCandidate',
+      'export function buildQuestion',
+      'export function buildReflectionDraft',
+      'return normalizeQuestionCandidate(buildQuestionCandidate(target, input));',
+    ],
+  },
+  {
+    file: 'src/core/daily-compression.ts',
+    label: 'daily compression service seam tokens',
+    tokens: [
+      'const MAX_DIGEST_LENGTH = 700;',
+      'export function buildDailyCompressionDigest',
+      'runDailyCompressionForSession',
+      'skippedReason: \'already-compressed\'',
+      'skippedReason: \'no-events\'',
+      'writeDailyDigest',
+      'dailyCompression: nextDailyCompressionState',
+      'export async function runDailyCompression',
     ],
   },
   {
@@ -181,12 +318,20 @@ const checks = [
     label: 'thin CLI delegation tokens',
     tokens: [
       "command('tick')",
+      "command('compress')",
+      "command('weather')",
       "command('turn')",
       "command('inspect')",
+      'configureWeatherLocation',
+      'loadWeatherRecord',
       '-s, --session <sessionId>',
       'DEFAULT_SESSION_ID',
+      'resolveNowOverride',
+      'NEURO_MEM_NOW',
+      'runDailyCompression',
       'runSessionTurn',
-      'runTick(options.session)',
+      "inspect.command('weather')",
+      'runTick(options.session',
       'loadState(getRuntimePaths(options.session))',
       'readRecentEvents(getRuntimePaths(options.session)',
     ],
@@ -194,12 +339,22 @@ const checks = [
   {
     file: 'src/storage/state-store.ts',
     label: 'state store session path usage',
-    tokens: ['paths.stateFile', 'ensureParentDirectory(paths.stateFile)', 'writeFile(paths.stateFile'],
+    tokens: [
+      'dailyCompression',
+      'paths.stateFile',
+      'ensureParentDirectory(paths.stateFile)',
+      'writeFile(paths.stateFile',
+    ],
   },
   {
     file: 'src/storage/event-log.ts',
     label: 'event log session path usage',
-    tokens: ['paths.eventsFile', 'ensureParentDirectory(paths.eventsFile)', 'appendFile(paths.eventsFile'],
+    tokens: ['paths.eventsFile', 'ensureParentDirectory(paths.eventsFile)', 'appendFile(paths.eventsFile', 'readAllEvents'],
+  },
+  {
+    file: 'src/storage/daily-memory-store.ts',
+    label: 'daily-memory store tokens',
+    tokens: ['writeDailyDigest', 'readDailyDigest', 'listDailyDigests', 'getSessionDailyDigestFile', 'sessionDailyMemoriesDir'],
   },
   {
     file: 'src/storage/dialogue-store.ts',
@@ -242,6 +397,61 @@ const checks = [
       'prepare and inspect stay read-only for a fresh session and return empty context',
       'tool handlers reject malformed inputs without partial writes',
       'commit accepts assistant turns, inspect events stay bounded, and sessions stay isolated',
+    ],
+  },
+  {
+    file: 'tests/daily-compression.cli.test.ts',
+    label: 'daily compression CLI tests',
+    tokens: [
+      'compress CLI rejects malformed session IDs',
+      'compress CLI returns a bounded no-event skip result for an empty session',
+      'compress CLI writes one digest and records the digest path in session state',
+      'compress CLI skips a repeated same-local-day run for the same session',
+    ],
+  },
+  {
+    file: 'tests/daily-compression.integration.test.ts',
+    label: 'daily compression integration tests',
+    tokens: [
+      'daily compression output can later surface through memory-fragment for the same session',
+      "memory-fragment does not read another session\\'s daily digest",
+    ],
+  },
+  {
+    file: 'tests/weather-store.test.ts',
+    label: 'weather store tests',
+    tokens: [
+      'session weather paths stay isolated per session',
+      "weather store persists one session\\'s config, snapshot, and failure metadata without leaking to another session",
+      'weather store can persist failure metadata without a snapshot',
+    ],
+  },
+  {
+    file: 'tests/weather.service.test.ts',
+    label: 'weather service tests',
+    tokens: [
+      'resolveWeatherLocation normalizes the first Open-Meteo geocoding hit into config shape',
+      'readWeather performs a live fetch, persists a bounded snapshot, and resets cooldown state on success',
+      'readWeather falls back to a stale snapshot after a fetch failure and records failure metadata',
+      'readWeather respects cooldown metadata and skips network fetches when no usable stale snapshot exists',
+    ],
+  },
+  {
+    file: 'tests/weather.cli.test.ts',
+    label: 'weather CLI tests',
+    tokens: [
+      'weather set CLI rejects malformed session IDs',
+      'weather set stores one session config and inspect weather returns the same persisted record',
+      'inspect weather stays read-only for an unconfigured session',
+    ],
+  },
+  {
+    file: 'tests/weather.runtime.test.ts',
+    label: 'weather runtime tests',
+    tokens: [
+      'runTickForSession can emit one bounded weather stimulus for a configured session and reset external debt',
+      'runTickForSession skips weather cleanly for an unconfigured session without recording a weather sensor run',
+      'runTickForSession reuses one stale weather snapshot after a failed fetch and then respects retry cooldown without a new network call',
     ],
   },
   {
@@ -298,6 +508,17 @@ for (const check of checks) {
 await expectPathPresent('AGENTS.md', 'Codex host instructions should be repo-owned in S03.');
 await expectPathPresent('CLAUDE.md', 'Claude host instructions should be repo-owned in S03.');
 await expectPathPresent('.mcp.json', 'Claude project MCP config should be repo-owned in S03.');
+await expectPathPresent('src/sensors/memory-fragment.sensor.ts', 'memory-fragment sensor should exist once the first medium-tier runtime path ships.');
+await expectPathPresent('src/sensors/workspace-change.sensor.ts', 'workspace-change sensor should exist once the second medium-tier runtime path ships.');
+await expectPathPresent('src/sensors/weather.sensor.ts', 'weather sensor should exist once the first external runtime path ships.');
+await expectPathPresent('scripts/verify-memory-fragment-runtime.mjs', 'memory-fragment runtime verifier should exist once the first medium-tier runtime path ships.');
+await expectPathPresent('scripts/verify-workspace-change-runtime.mjs', 'workspace-change runtime verifier should exist once the second medium-tier runtime path ships.');
+await expectPathPresent('scripts/verify-weather-spec.mjs', 'weather spec verifier should exist once the external weather docs ship.');
+await expectPathPresent('scripts/verify-weather-service.mjs', 'weather service verifier should exist once the external weather service ships.');
+await expectPathPresent('scripts/verify-weather-runtime.mjs', 'weather runtime verifier should exist once the external weather node ships.');
+await expectPathPresent('scripts/verify-question-gen-runtime.mjs', 'question-gen runtime verifier should exist once the bounded question-generation slice ships.');
+await expectPathPresent('scripts/verify-daily-compression-service.mjs', 'daily-compression service verifier should exist once session-scoped retention ships.');
+await expectPathPresent('scripts/verify-daily-compression-runtime.mjs', 'daily-compression runtime verifier should exist once compress→retain→retrieve ships.');
 await expectPathPresent('scripts/verify-frontend-setup.mjs', 'host setup drift guard should exist in S03.');
 
 await expectAbsent('README.md', 'legacy singleton mutable path docs', [

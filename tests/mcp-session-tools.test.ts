@@ -17,11 +17,26 @@ import {
   sessionToolDefinitions,
 } from '../src/mcp/tools.js';
 
-async function createTempRoot(): Promise<string> {
+async function createTempRoot(memoryFiles: Record<string, string> = {}): Promise<string> {
   const rootDir = await mkdtemp(path.join(os.tmpdir(), 'neuro-mem-mcp-session-tools-'));
   await mkdir(path.join(rootDir, 'data', 'memories'), { recursive: true });
   await writeFile(path.join(rootDir, 'data', 'words.txt'), 'orbit\nthread\nbridge\n', 'utf8');
+
+  for (const [name, content] of Object.entries(memoryFiles)) {
+    await writeFile(path.join(rootDir, 'data', 'memories', name), content, 'utf8');
+  }
+
   return rootDir;
+}
+
+function assertBoundedQuestion(question: string | null): void {
+  if (question === null) {
+    return;
+  }
+
+  assert.ok(question.endsWith('?'), 'expected MCP packet question to stay interrogative');
+  assert.ok(question.length <= 90, 'expected MCP packet question to stay within the documented 90-character bound');
+  assert.ok(!question.includes('\n'), 'expected MCP packet question to stay on one line');
 }
 
 async function readSessionFiles(rootDir: string, sessionId: string): Promise<Record<string, string>> {
@@ -108,6 +123,8 @@ test('commit reuses the bounded packet seam while prepare and inspect remain rea
   assert.equal(prepareResult.hasContext, true);
   assert.deepEqual(prepareResult.packet, commitResult);
   assert.deepEqual(prepareResult.summary, commitResult.summary);
+  assertBoundedQuestion(commitResult.question);
+  assertBoundedQuestion(prepareResult.packet?.question ?? null);
   assert.deepEqual(inspectStateResult, {
     sessionId,
     target: 'state',
@@ -197,6 +214,8 @@ test('commit accepts assistant turns, inspect events stay bounded, and sessions 
 
   assert.equal(alphaLatestPacket.summary.dialogueCount, 2);
   assert.equal(betaPacket.summary.dialogueCount, 1);
+  assertBoundedQuestion(alphaLatestPacket.question);
+  assertBoundedQuestion(betaPacket.question);
   assert.deepEqual(alphaPrepare.packet, alphaLatestPacket);
   assert.deepEqual(betaPrepare.packet, betaPacket);
   assert.equal(alphaEvents.events.length, 1);
@@ -210,4 +229,32 @@ test('commit accepts assistant turns, inspect events stay bounded, and sessions 
   assert.ok(!alphaSerialized.includes('beta stays isolated'));
   assert.ok(betaSerialized.includes('beta stays isolated'));
   assert.ok(!betaSerialized.includes('alpha assistant reply'));
+});
+
+test('commit keeps question separate and bounded when a medium stimulus joins the MCP packet', async (t) => {
+  const rootDir = await createTempRoot({
+    'topic.md': '- sensor-driven context runtime keeps one bounded fragment in play when MCP returns a packet.\n',
+  });
+  t.after(async () => rm(rootDir, { recursive: true, force: true }));
+
+  const sessionId = 'gamma';
+  const packet = await handleCommitTool(
+    {
+      sessionId,
+      role: 'user',
+      content: 'gamma opens the MCP lane with a visible turn',
+      createdAt: '2026-03-28T00:00:00.000Z',
+    },
+    { rootDir, now: new Date('2026-03-28T00:00:00.000Z') },
+  );
+  const inspectedEvents = await handleInspectTool({ sessionId, target: 'events', limit: 1 }, { rootDir });
+  const latestEvent = inspectedEvents.events[0];
+
+  assert.ok(packet.recentStimuli.some((stimulus) => stimulus.nodeId === 'memory-fragment'));
+  assert.equal(packet.question, '현재 주제(sensor-driven context runtime)를 다음 루프까지 유지해야 하는가?');
+  assertBoundedQuestion(packet.question);
+  assert.ok(!packet.reflection.includes(packet.question ?? ''));
+  assert.equal(latestEvent?.question, packet.question);
+  assert.ok(!latestEvent?.reflection.includes(latestEvent.question ?? ''));
+  assert.ok(latestEvent?.stimuli.some((stimulus) => stimulus.nodeId === 'memory-fragment'));
 });

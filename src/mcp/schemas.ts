@@ -37,6 +37,14 @@ export const workspaceSnapshotSchema = z
   })
   .strict();
 
+export const dailyCompressionStateSchema = z
+  .object({
+    lastCompressedLocalDay: z.string().nullable(),
+    lastCompressedAt: z.string().nullable(),
+    lastDigestRelativePath: z.string().nullable(),
+  })
+  .strict();
+
 export const runtimeStateSchema = z
   .object({
     lastTickAt: z.string().nullable(),
@@ -45,6 +53,7 @@ export const runtimeStateSchema = z
     recentNodes: z.array(z.string()),
     recentSensorRuns: z.array(sensorRunRecordSchema),
     workspaceSnapshot: workspaceSnapshotSchema.optional(),
+    dailyCompression: dailyCompressionStateSchema.optional(),
     selfState: selfStateSchema,
   })
   .strict();

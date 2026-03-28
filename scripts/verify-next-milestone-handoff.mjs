@@ -1,7 +1,9 @@
 import { readFile } from 'node:fs/promises';
 
-const project = await readFile(new URL('../.gsd/PROJECT.md', import.meta.url), 'utf8');
-const plan = await readFile(new URL('../.gsd/milestones/M001/slices/S04/S04-PLAN.md', import.meta.url), 'utf8');
+const [project, requirements] = await Promise.all([
+  readFile(new URL('../.gsd/PROJECT.md', import.meta.url), 'utf8'),
+  readFile(new URL('../.gsd/REQUIREMENTS.md', import.meta.url), 'utf8'),
+]);
 
 function requireOrdered(content, phrases, label) {
   let lastIndex = -1;
@@ -29,58 +31,43 @@ function requirePhrases(content, phrases, label) {
 requirePhrases(
   project,
   [
-    '## Recommended Next Milestone',
-    '`M002-ygvsv7` should follow M001 first',
-    'risk/cost-first rather than feature-breadth-first',
-    'session-scoped storage, bounded context packet output, and frontend-neutral MCP `prepare` / `commit` / `inspect` tool surfaces',
-    '`DFR001` deferred',
-    '`DFR003` deferred',
-    'node scripts/verify-daily-compression-spec.mjs',
-    'node scripts/verify-external-sensor-research.mjs',
+    '- `M005-nzltkg` is complete and shipped the first bounded external weather pilot with aligned docs, verifiers, and current-state artifacts.',
+    '- All currently planned milestones are complete. There is no active milestone.',
+    'pnpm neuro weather set --session <sessionId> "<location...>"',
+    'pnpm neuro inspect weather --session <sessionId>',
+    'data/sessions/<sessionId>/external/weather.json',
+    'node scripts/verify-weather-spec.mjs',
+    'node scripts/verify-weather-service.mjs',
+    'node scripts/verify-weather-runtime.mjs',
+    'The loop emits at most one non-instant stimulus per tick across medium/external tiers.',
+    '`DFR001` is no longer about whether `weather` exists at all',
+    '`DFR003` remains deferred',
+    '- All currently planned milestones are complete.',
+    '- There is no active milestone or active slice.',
   ],
-  'PROJECT handoff section',
+  'PROJECT weather + handoff sections',
 );
 
 requireOrdered(
   project,
   [
-    '1. `M002-ygvsv7` session-scoped MCP sidecar backbone.',
-    '2. Promote local medium-tier nodes (`memory-fragment`, `workspace-change`, `question-gen`) from documented contracts to implementation after session-scoped storage exists.',
-    '3. Add the deferred daily compression loop as the first retention-oriented expansion after session artifacts are session-scoped.',
-    '4. Pilot `weather` before `news` and `web search`;',
-    '5. Keep GUI or desktop work last, after backend/MCP/session boundaries are stable enough that a UI would not duplicate orchestration.',
+    '1. Add `news` only after the shipped weather pilot\'s rollout contract is stable enough to reuse.',
+    '2. Add `web search` after `news`, keeping query cache/failure-state behavior explicit.',
+    '3. Keep GUI or desktop work last, after backend/MCP/session boundaries, retention, and the external rollout contract are all stable.',
   ],
   'PROJECT follow-up order',
 );
 
 requirePhrases(
-  plan,
+  requirements,
   [
-    '## Deferred external sensor research notes',
-    'do not authorize live network calls in M001',
-    'src/nodes/registry.ts',
-    '## Deferred daily compression loop',
-    'future daily summarization loop',
-    '## Next milestone handoff notes',
-    'Execute M002 in order: S01 session-scoped turn loop → S02 MCP memory tool surface → S03 frontend connection and UAT.',
-    'risk/cost-first, not feature-breadth-first',
-    'Promote new active requirements for session-scoped storage, bounded context packet output, and frontend-neutral MCP `prepare` / `commit` / `inspect` tool surfaces in M002.',
+    'DFR001: The first external weather pilot is now shipped, but broader external rollout is still deferred.',
+    'weather` must stay cache-first per normalized location',
+    '`news` remains deferred and must be cache-first per curated source set or topic',
+    '`web search` remains deferred and must be cache-first per normalized query',
+    'DFR003: GUI or desktop surface.',
   ],
-  'S04 handoff plan',
+  'REQUIREMENTS external rollout boundary',
 );
 
-requireOrdered(
-  plan,
-  [
-    '1. `M002-ygvsv7` session-scoped MCP sidecar backbone.',
-    '2. Promote local medium-tier nodes (`memory-fragment`, `workspace-change`, `question-gen`) from documented contracts to implementation only after session-scoped storage exists.',
-    '3. Keep the deferred daily compression loop as the first retention-oriented expansion after session artifacts are session-scoped.',
-    '4. Pilot `weather` before `news` and `web search`;',
-    '5. Keep GUI or desktop surface last, after backend/MCP/session boundaries and deferred-runtime loops are stable.',
-  ],
-  'S04 follow-up order',
-);
-
-console.log(
-  'Verified PROJECT and S04 handoff notes make the next milestone explicit, order follow-up candidates by risk/cost, name reusable verification assets, and preserve deferred external-sensor and daily-compression boundaries.',
-);
+console.log('Verified PROJECT and REQUIREMENTS now reflect shipped weather, the reusable weather verifier set, and the post-M005 follow-up order of news → web search → GUI.');

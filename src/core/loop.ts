@@ -5,7 +5,18 @@ import { loadDialogue } from '../storage/dialogue-store.js';
 import { appendEvent } from '../storage/event-log.js';
 import { loadState, saveState } from '../storage/state-store.js';
 import { buildReflection } from '../reflection/reflect.js';
-import type { DialogueMessage, RuntimeContext, RuntimePaths, RuntimeState, StimulusResult, TickEvent } from './types.js';
+import { observeWeather } from '../sensors/weather.sensor.js';
+import { observeWorkspaceChange } from '../sensors/workspace-change.sensor.js';
+import type {
+  DialogueMessage,
+  RuntimeContext,
+  RuntimePaths,
+  RuntimeState,
+  SensorRunRecord,
+  StimulusResult,
+  TickEvent,
+  WorkspaceSnapshot,
+} from './types.js';
 
 export type RunTickForSessionInput = {
   paths: RuntimePaths;
@@ -14,7 +25,36 @@ export type RunTickForSessionInput = {
   now?: Date;
 };
 
-function nextState(previous: RuntimeState, chosenNodeIds: string[], reflection: string, now: Date): RuntimeState {
+function nextRecentSensorRuns(previous: SensorRunRecord[], sensorIds: string[], now: Date): SensorRunRecord[] {
+  const newRecords = sensorIds.map((sensorId) => ({
+    sensorId,
+    observedAt: now.toISOString(),
+  }));
+
+  return [...previous, ...newRecords].slice(-20);
+}
+
+function nextExternalStimulusDebt(previous: RuntimeState['selfState']['externalStimulusDebt'], stimuli: StimulusResult[]): RuntimeState['selfState']['externalStimulusDebt'] {
+  if (stimuli.some((stimulus) => stimulus.costTier === 'external' || stimulus.costTier === 'medium')) {
+    return 'low';
+  }
+
+  if (stimuli.some((stimulus) => stimulus.nodeId === 'silence')) {
+    return previous === 'high' ? 'high' : 'medium';
+  }
+
+  return previous === 'low' ? 'medium' : 'high';
+}
+
+function nextState(
+  previous: RuntimeState,
+  chosenNodeIds: string[],
+  attemptedSensorIds: string[],
+  reflection: string,
+  now: Date,
+  workspaceSnapshot: WorkspaceSnapshot | undefined,
+  stimuli: StimulusResult[],
+): RuntimeState {
   const verbosityTrend = reflection.length > 180 ? 'increasing' : reflection.length > 80 ? 'stable' : 'decreasing';
   const repetitionLevel = chosenNodeIds.includes('recent-dialogue') ? 'medium' : previous.selfState.repetitionLevel;
 
@@ -23,12 +63,13 @@ function nextState(previous: RuntimeState, chosenNodeIds: string[], reflection: 
     tickCount: previous.tickCount + 1,
     activeTopic: previous.activeTopic,
     recentNodes: chosenNodeIds,
-    recentSensorRuns: previous.recentSensorRuns,
-    workspaceSnapshot: previous.workspaceSnapshot,
+    recentSensorRuns: nextRecentSensorRuns(previous.recentSensorRuns, attemptedSensorIds, now),
+    workspaceSnapshot,
+    dailyCompression: previous.dailyCompression,
     selfState: {
       verbosityTrend,
       repetitionLevel,
-      externalStimulusDebt: previous.selfState.externalStimulusDebt,
+      externalStimulusDebt: nextExternalStimulusDebt(previous.selfState.externalStimulusDebt, stimuli),
     },
   };
 }
@@ -46,11 +87,59 @@ export async function runTickForSession({
     dialogue,
   };
 
-  const nodes = chooseNodes(nodeRegistry, context);
+  const selectedNodes = chooseNodes(nodeRegistry, context);
   const stimuli: StimulusResult[] = [];
+  const emittedNodeIds: string[] = [];
+  const attemptedSensorIds: string[] = [];
+  let emittedExpensiveNode = false;
+  let nextWorkspaceSnapshot = state.workspaceSnapshot;
 
-  for (const node of nodes) {
-    const sensorResult = await node.sensor.get(context);
+  for (const node of selectedNodes) {
+    if (node.sensor.costTier !== 'instant' && emittedExpensiveNode) {
+      continue;
+    }
+
+    let sensorResult = null;
+    let shouldRecordAttempt = true;
+
+    if (node.id === 'workspace-change') {
+      const observation = await observeWorkspaceChange(context);
+      nextWorkspaceSnapshot = observation.snapshot;
+      if (observation.digest) {
+        sensorResult = {
+          sensorId: 'workspace-change',
+          observedAt: context.now.toISOString(),
+          value: observation.digest,
+        };
+      }
+    } else if (node.id === 'weather') {
+      const observation = await observeWeather(context);
+      shouldRecordAttempt = !['unconfigured', 'invalid-config', 'cooldown-skip'].includes(observation.status);
+      if (observation.snapshot) {
+        sensorResult = {
+          sensorId: 'weather',
+          observedAt: context.now.toISOString(),
+          value: observation.snapshot.summary,
+          cached: observation.status !== 'live',
+        };
+      }
+    } else {
+      sensorResult = await node.sensor.get(context);
+    }
+
+    if (shouldRecordAttempt) {
+      attemptedSensorIds.push(node.sensor.id);
+    }
+
+    if (!sensorResult) {
+      continue;
+    }
+
+    if (node.sensor.costTier !== 'instant') {
+      emittedExpensiveNode = true;
+    }
+
+    emittedNodeIds.push(node.id);
     stimuli.push({
       nodeId: node.id,
       title: node.title,
@@ -62,14 +151,22 @@ export async function runTickForSession({
   }
 
   const { reflection, question } = buildReflection(stimuli, context);
-  const updatedState = nextState(state, nodes.map((node) => node.id), reflection, now);
+  const updatedState = nextState(
+    state,
+    emittedNodeIds,
+    attemptedSensorIds,
+    reflection,
+    now,
+    nextWorkspaceSnapshot,
+    stimuli,
+  );
 
   await saveState(paths, updatedState);
 
   const event: TickEvent = {
     type: 'tick',
     at: now.toISOString(),
-    chosenNodeIds: nodes.map((node) => node.id),
+    chosenNodeIds: emittedNodeIds,
     stimuli,
     reflection,
     question,
@@ -80,8 +177,12 @@ export async function runTickForSession({
   return event;
 }
 
-export async function runTick(sessionId?: string): Promise<TickEvent> {
+export type RunTickOptions = {
+  now?: Date;
+};
+
+export async function runTick(sessionId?: string, options: RunTickOptions = {}): Promise<TickEvent> {
   const paths = getRuntimePaths(sessionId);
   const [state, dialogue] = await Promise.all([loadState(paths), loadDialogue(paths)]);
-  return runTickForSession({ paths, state, dialogue });
+  return runTickForSession({ paths, state, dialogue, now: options.now });
 }

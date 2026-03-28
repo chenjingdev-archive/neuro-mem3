@@ -24,3 +24,7 @@ export async function readRecentEvents(paths: RuntimePaths, limit = 10): Promise
     return [];
   }
 }
+
+export async function readAllEvents(paths: RuntimePaths): Promise<TickEvent[]> {
+  return readRecentEvents(paths, Number.POSITIVE_INFINITY);
+}

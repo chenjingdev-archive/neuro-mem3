@@ -1,7 +1,8 @@
 import { readFile } from 'node:fs/promises';
 
-const plan = await readFile(new URL('../.gsd/milestones/M001/slices/S04/S04-PLAN.md', import.meta.url), 'utf8');
+const readme = await readFile(new URL('../README.md', import.meta.url), 'utf8');
 const registry = await readFile(new URL('../src/nodes/registry.ts', import.meta.url), 'utf8');
+const cli = await readFile(new URL('../src/cli.ts', import.meta.url), 'utf8');
 
 function sectionBetween(content, heading, nextHeading) {
   const start = content.indexOf(heading);
@@ -22,34 +23,46 @@ function requirePhrases(section, checks, label) {
   }
 }
 
-const dailySection = sectionBetween(plan, '## Deferred daily compression loop');
+const dailySection = sectionBetween(readme, '## Session-scoped daily compression loop', '## Core boundary map');
 
 requirePhrases(
   dailySection,
   [
-    ['daily summarization framing', 'future daily summarization loop'],
+    ['shipped command surface', 'pnpm neuro compress --session <sessionId>'],
+    ['service ownership', 'src/core/daily-compression.ts'],
     ['separate cadence', 'separate cadence: run at most once per local day'],
-    ['once-per-day rule', 'once per local day'],
-    ['event-log input', 'data/events.jsonl'],
-    ['state snapshot input', 'data/state.json'],
-    ['dialogue carry-forward input', 'data/dialogue.jsonl'],
-    ['generated digest path', 'data/memories/daily/YYYY-MM-DD.md'],
-    ['retention purpose heading', '### Retention purpose'],
-    ['retention purpose statement', 'retention purpose: reduce medium-term retrieval cost'],
     ['tick exclusion', 'must not run inside `pnpm neuro tick`'],
     ['runTick separation', 'not a prerequisite for `runTick()`'],
     ['non-blocking rule', 'must never block the realtime loop'],
-    ['verification command', 'node scripts/verify-daily-compression-spec.mjs'],
+    ['event-log input', 'data/sessions/<sessionId>/events.jsonl'],
+    ['state input', 'data/sessions/<sessionId>/state.json'],
+    ['dialogue input', 'data/sessions/<sessionId>/dialogue.jsonl'],
+    ['generated digest path', 'data/sessions/<sessionId>/memories/daily/YYYY-MM-DD.md'],
+    ['bounded digest shape', 'carried question'],
+    ['bounded digest shape', 'dialogue residue'],
+    ['bounded digest shape', 'notable stimuli'],
+    ['retention purpose', 'reduce medium-term retrieval cost'],
+    ['same-session reuse rule', 'memory-fragment` reuse the current session\'s daily digests'],
+    ['no-events skip', 'skippedReason: "no-events"'],
+    ['already-compressed skip', 'skippedReason: "already-compressed"'],
+    ['ledger visibility', 'state.dailyCompression'],
+    ['service verifier command', 'node scripts/verify-daily-compression-service.mjs'],
+    ['runtime verifier command', 'node scripts/verify-daily-compression-runtime.mjs'],
+    ['spec verifier command', 'node scripts/verify-daily-compression-spec.mjs'],
   ],
-  'daily compression section',
+  'session-scoped daily compression README section',
 );
+
+if (!cli.includes("command('compress')") || !cli.includes('runDailyCompression')) {
+  throw new Error('CLI no longer exposes the shipped compress command through the daily-compression service seam.');
+}
 
 for (const candidate of ['daily-compression', 'daily compression']) {
   if (registry.includes(`id: '${candidate}'`) || registry.includes(`id: "${candidate}"`)) {
-    throw new Error(`Registry unexpectedly contains deferred daily compression node: ${candidate}`);
+    throw new Error(`Registry unexpectedly contains a dedicated daily-compression node: ${candidate}`);
   }
 }
 
 console.log(
-  'Verified S04 daily compression notes keep summarization on a separate once-per-day cadence with concrete inputs, bounded daily output, retention purpose, explicit hot-loop separation, and no shipped daily-compression node in the runtime registry.',
+  'Verified shipped daily compression docs cover the session-scoped command, once-per-local-day cadence, persisted inputs, bounded digest path/shape, same-session reuse rule, skip behavior, and verifier commands while the runtime registry still excludes a dedicated daily-compression node.',
 );

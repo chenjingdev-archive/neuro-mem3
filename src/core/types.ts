@@ -13,6 +13,74 @@ export type RuntimePaths = {
   dialogueFile: string;
   wordsFile: string;
   memoriesDir: string;
+  sessionMemoriesDir: string;
+  sessionDailyMemoriesDir: string;
+  sessionExternalDir: string;
+  weatherFile: string;
+};
+
+export type WeatherConfig = {
+  label: string;
+  latitude: number;
+  longitude: number;
+  timezone: string;
+  countryCode?: string;
+  query?: string;
+};
+
+export type WeatherSnapshot = {
+  provider: 'open-meteo';
+  normalizedLocation: string;
+  label: string;
+  latitude: number;
+  longitude: number;
+  timezone: string;
+  observedAt: string;
+  retrievedAt: string;
+  isStale: boolean;
+  summary: string;
+  temperatureC: number | null;
+  weatherCode: number | null;
+  windSpeedKph: number | null;
+};
+
+export type WeatherCacheMetadata = {
+  lastSuccessAt: string | null;
+  lastFailureAt: string | null;
+  failureReason: string | null;
+  retryAfter: string | null;
+  consecutiveFailures: number;
+};
+
+export type WeatherStoreRecord = {
+  config: WeatherConfig | null;
+  snapshot: WeatherSnapshot | null;
+  metadata: WeatherCacheMetadata;
+};
+
+export type DailyCompressionState = {
+  lastCompressedLocalDay: string | null;
+  lastCompressedAt: string | null;
+  lastDigestRelativePath: string | null;
+};
+
+export type DailyDigestRecord = {
+  localDay: string;
+  filePath: string;
+  relativePath: string;
+  content: string;
+  updatedAt: string;
+};
+
+export type DailyCompressionResult = {
+  sessionId: SessionId;
+  localDay: string;
+  written: boolean;
+  skippedReason: 'already-compressed' | 'no-events' | null;
+  digestPath: string | null;
+  sourceEventCount: number;
+  dialogueCount: number;
+  lastCompressedAt: string | null;
 };
 
 export type SelfState = {
@@ -39,6 +107,7 @@ export type RuntimeState = {
   recentNodes: string[];
   recentSensorRuns: SensorRunRecord[];
   workspaceSnapshot?: WorkspaceSnapshot;
+  dailyCompression?: DailyCompressionState;
   selfState: SelfState;
 };
 
@@ -69,7 +138,7 @@ export type SensorDefinition = {
   costTier: CostTier;
   minIntervalMinutes: number;
   cacheable: boolean;
-  get: (context: RuntimeContext) => Promise<SensorResult>;
+  get: (context: RuntimeContext) => Promise<SensorResult | null>;
 };
 
 export type StimulusResult = {
@@ -79,6 +148,18 @@ export type StimulusResult = {
   costTier: CostTier;
   stimulus: string;
   rawValue: string;
+};
+
+export type QuestionGenerationInput = {
+  activeTopic: string;
+  selfState: SelfState;
+  stimuli: StimulusResult[];
+  reflection: string;
+};
+
+export type ReflectionBuildResult = {
+  reflection: string;
+  question: string | null;
 };
 
 export type NodeDefinition = {

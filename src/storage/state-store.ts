@@ -14,6 +14,11 @@ function createDefaultState(): RuntimeState {
       untrackedFiles: [],
       lastObservedAt: null,
     },
+    dailyCompression: {
+      lastCompressedLocalDay: null,
+      lastCompressedAt: null,
+      lastDigestRelativePath: null,
+    },
     selfState: {
       verbosityTrend: 'unknown',
       repetitionLevel: 'unknown',

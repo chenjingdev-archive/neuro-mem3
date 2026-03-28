@@ -3,6 +3,9 @@ import { systemTimeSensor } from '../sensors/system-time.sensor.js';
 import { recentDialogueSensor } from '../sensors/recent-dialogue.sensor.js';
 import { randomWordSensor } from '../sensors/random-word.sensor.js';
 import { introspectionSensor } from '../sensors/introspection.sensor.js';
+import { workspaceChangeSensor } from '../sensors/workspace-change.sensor.js';
+import { memoryFragmentSensor } from '../sensors/memory-fragment.sensor.js';
+import { weatherSensor } from '../sensors/weather.sensor.js';
 import { silenceSensor } from '../sensors/silence.sensor.js';
 
 export const nodeRegistry: NodeDefinition[] = [
@@ -33,6 +36,27 @@ export const nodeRegistry: NodeDefinition[] = [
     description: '최근 상태와 발화 경향을 메타적으로 본다.',
     sensor: introspectionSensor,
     buildStimulus: (result) => `내부 상태 점검: ${result.value}`,
+  },
+  {
+    id: 'workspace-change',
+    title: '작업공간변화',
+    description: '로컬 작업공간의 의미 있는 변화를 한 줄로 요약한다.',
+    sensor: workspaceChangeSensor,
+    buildStimulus: (result) => `작업공간 변화 감지: ${result.value}`,
+  },
+  {
+    id: 'memory-fragment',
+    title: '기억파편',
+    description: '로컬 메모리 조각 중 현재 주제와 닿는 한 조각을 꺼낸다.',
+    sensor: memoryFragmentSensor,
+    buildStimulus: (result) => `기억의 파편: ${result.value}`,
+  },
+  {
+    id: 'weather',
+    title: '날씨',
+    description: '구성된 세션 위치의 날씨를 캐시 우선으로 한 줄 요약한다.',
+    sensor: weatherSensor,
+    buildStimulus: (result) => `날씨 감지: ${result.value}`,
   },
   {
     id: 'silence',

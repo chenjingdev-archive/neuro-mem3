@@ -16,7 +16,9 @@ The project model is fixed around four concepts:
 
 This framing matters because memory is only one possible sensor input. The top-level product abstraction is the runtime loop, not a notebook.
 
-## Examples of nodes
+## Examples of nodes and seams
+
+Runnable stimulus nodes:
 
 - time
 - recent-dialogue
@@ -24,8 +26,12 @@ This framing matters because memory is only one possible sensor input. The top-l
 - introspection
 - memory-fragment
 - workspace-change
-- question-gen
+- weather
 - silence
+
+Additional shipped reflection seam:
+
+- bounded question-gen
 
 ## MVP
 
@@ -51,9 +57,12 @@ It should not become the container for business logic that belongs in core runti
 
 - `pnpm neuro tick --session <sessionId>` — orchestration entrypoint that runs one loop tick for one session through core modules and prints the resulting event. It may coordinate scheduling, reflection, and persistence, but the command itself should not own those rules.
 - `pnpm neuro turn --session <sessionId> "<content...>"` — mutating orchestration entrypoint that appends one visible `user`/`assistant` turn, delegates to `src/core/turn.ts`, and prints the bounded `ContextPacket` for that same session.
+- `pnpm neuro compress --session <sessionId>` — retention-oriented orchestration entrypoint that delegates to `src/core/daily-compression.ts`, writes at most one session-scoped daily digest for the local day, and returns a bounded result describing write vs skip behavior.
+- `pnpm neuro weather set --session <sessionId> "<location...>"` — mutating orchestration entrypoint that delegates location resolution and persistence into `src/core/weather.ts` and stores one session-scoped weather config without embedding geocoding policy in the CLI.
 - `pnpm neuro nodes` — inspection command that lists the registered node catalogue and its sensor bindings. It should describe available runtime surfaces, not choose or execute business behavior.
 - `pnpm neuro inspect state --session <sessionId>` — inspection command that reads persisted runtime state for one session and prints it without mutating it.
 - `pnpm neuro inspect events --session <sessionId> -n 5` — inspection command that reads recent persisted tick events for one session and prints them without reinterpreting them.
+- `pnpm neuro inspect weather --session <sessionId>` — inspection command that reads the persisted session weather config/cache record without mutating it.
 
 ### CLI boundary rules
 
@@ -68,9 +77,11 @@ It should not become the container for business logic that belongs in core runti
 
 Mutable runtime artifacts are session-scoped under `data/sessions/<sessionId>/`, while shared read-only assets stay global:
 
-- `data/sessions/<sessionId>/state.json` — persisted runtime state for one session
+- `data/sessions/<sessionId>/state.json` — persisted runtime state for one session, including the `dailyCompression` ledger once retention runs
 - `data/sessions/<sessionId>/events.jsonl` — append-only event log for one session
 - `data/sessions/<sessionId>/dialogue.jsonl` — local dialogue buffer for the `recent-dialogue` sensor in one session
+- `data/sessions/<sessionId>/external/weather.json` — persisted weather config, cached snapshot, and failure metadata for one session
+- `data/sessions/<sessionId>/memories/daily/YYYY-MM-DD.md` — generated daily compression digest for one session and one local day
 - `data/words.txt` — shared source list for random words
 - `data/memories/*.md` — shared optional memory fragments for later sensors/nodes
 
@@ -262,11 +273,11 @@ Each sensor returns `SensorResult` from `src/core/types.ts`:
 - **Cost**: `instant`
 - **Raw value shape**: semicolon-delimited string `verbosity={trend}; repetition={level}; activeTopic={topic}` where `trend ∈ {increasing, stable, decreasing}` and `level ∈ {low, medium, high}`.
 - **Stimulus sentence shape**: `내부 상태 점검: {rawValue}`
-- **Reflection interaction**: contributes self-observation to the joined reflection body and, when no `random-word` stimulus is present, drives question generation to `지금 루프는 설명보다 질문을 더 만들어내고 있는가?`.
+- **Reflection interaction**: contributes self-observation to the joined reflection body and feeds the loop-health branch only when the introspection cues themselves actually signal over-explaining (`verbosity=increasing` or `repetition=medium/high`) and no `random-word` stimulus already won lexical priority.
 - **Local verification path**:
   - `pnpm neuro tick --session demo-introspection` and inspect the latest `stimuli[]` entry where `nodeId === "introspection"`
   - confirm `rawValue` includes the `verbosity=`, `repetition=`, and `activeTopic=` segments
-  - confirm the emitted question matches the introspection question when `random-word` is absent and introspection is present
+  - confirm the emitted question matches the loop-health question when the raw introspection cue shows `verbosity=increasing` or `repetition=medium/high` and no `random-word` stimulus is present
 
 ### `silence`
 
@@ -280,9 +291,11 @@ Each sensor returns `SensorResult` from `src/core/types.ts`:
   - confirm the sole stimulus has `nodeId === "silence"` and `stimulus === "의미 있는 새 자극 없음"`
   - confirm `reflection` equals the silence-specific fallback sentence
 
-## Planned medium node specification
+## Local medium node specification
 
 The next local-first tier sits between instant sensors and future external APIs. These nodes may read more local material or do bounded retrieval work, but they still have to preserve the loop's fast-fail character.
+
+`memory-fragment`, `workspace-change`, and bounded `question-gen` are now implemented local medium-tier paths.
 
 ### `memory-fragment`
 
@@ -324,13 +337,13 @@ The next local-first tier sits between instant sensors and future external APIs.
   - on overly long memory text, truncate to the output cap instead of leaking large note bodies into reflection
   - on ambiguous matches, prefer no fragment over a low-confidence fragment
 - **Local verification path**:
-  - inspect `data/memories/*.md` and confirm the node contract stays local-first and does not require external services
-  - review this spec and confirm the cost stays `medium`, the output is capped to one short fragment, and sparse-memory behavior explicitly falls back to other nodes or `silence`
-  - when implemented later, add a fixture with no memory files and verify the loop still completes without a `memory-fragment` stimulus
+  - run `pnpm run test -- tests/memory-fragment.sensor.test.ts` to prove sparse-memory fallback, bounded output, and a positive medium-tier selection case
+  - run `node scripts/verify-memory-fragment-runtime.mjs` to prove one temp-root session emits a bounded `memory-fragment` stimulus while a weak-topic session still falls back to the existing instant branch
+  - inspect `src/sensors/memory-fragment.sensor.ts` and confirm the node stays local-first, clamps raw output to 140 characters, and prefers `null` over low-confidence filler
 
 ### `workspace-change`
 
-- **Source**: planned local workspace scan that combines the persisted `workspaceSnapshot` slot in `RuntimeState` (`src/core/types.ts`, saved by `src/storage/state-store.ts`) with a fresh read of `git status --short --untracked-files=normal` and file metadata (`mtimeMs`, existence) under the repo root. It should stay local-first and must not depend on GitHub/GitLab APIs or a long-lived file watcher.
+- **Source**: local workspace scan that combines the persisted `workspaceSnapshot` slot in `RuntimeState` (`src/core/types.ts`, saved by `src/storage/state-store.ts`) with a fresh read of `git status --short --untracked-files=normal` and file metadata (`mtimeMs`, existence) under the repo root. It stays local-first and does not depend on GitHub/GitLab APIs or a long-lived file watcher.
 - **Cost**: `medium`
 - **Why medium**: unlike instant sensors, this node may ask Git for working-tree status and stat multiple candidate paths before deduping against the last snapshot. That is still local and bounded, but it is not a constant-time tail read.
 - **Meaningful change promotion rule**:
@@ -363,13 +376,14 @@ The next local-first tier sits between instant sensors and future external APIs.
   - if `stat` fails for one candidate path, skip that path and continue scanning the rest
   - if the scan finds no meaningful delta, return no result and let the loop continue without blocking
 - **Local verification path**:
-  - run `node scripts/verify-runtime-boundaries.mjs` and confirm the existing `workspaceSnapshot` ownership in `src/core/types.ts` and `src/storage/state-store.ts` still passes
-  - run `node scripts/verify-workspace-change-spec.mjs` and confirm this section mentions Git status, file timestamps, new-file promotion, noise suppression, graceful degradation, and no-change behavior
-  - when implemented later, touch one meaningful path like `README.md` and one ignored path like `data/sessions/demo-workspace/events.jsonl`, then confirm only the meaningful path appears in the emitted `workspace-change` stimulus
+  - run `pnpm run test -- tests/workspace-change.sensor.test.ts tests/workspace-change.runtime.test.ts` to prove meaningful change promotion, unchanged-snapshot silence, Git fallback, and ignored `data/sessions/` churn suppression
+  - run `node scripts/verify-workspace-change-spec.mjs` and confirm this section still mentions Git status, file timestamps, new-file promotion, noise suppression, graceful degradation, and no-change behavior
+  - use an ignored path like `data/sessions/demo-workspace/events.jsonl` as the negative control when checking that runtime self-writes stay silent
+  - run `node scripts/verify-workspace-change-runtime.mjs` to prove a temp git repo emits a bounded workspace digest for one meaningful path while ignored/runtime-generated churn stays silent
 
 ### `question-gen`
 
-- **Source**: planned local question builder that reads `context.state.activeTopic`, `context.state.selfState`, the current tick's chosen stimuli, and the short reflection draft produced in `src/reflection/reflect.ts`. It should stay in-process and must not call an LLM, network API, or a second retrieval pipeline.
+- **Source**: implemented in-process question builder that reads `context.state.activeTopic`, `context.state.selfState`, the current tick's chosen stimuli, and the short reflection draft produced in `src/reflection/reflect.ts`. It stays in-process and does not call an LLM, network API, or a second retrieval pipeline.
 - **Cost**: `medium`
 - **Why medium**: the node does not fetch external data, but it still has to synthesize several local signals into one bounded question candidate and should not run on every tick just because the runtime has a `question` slot.
 - **Input boundary**:
@@ -379,7 +393,7 @@ The next local-first tier sits between instant sensors and future external APIs.
   - inherit the shortness rule already recorded in `.gsd/KNOWLEDGE.md`: `Reflection outputs should stay short; this is a loop engine, not a journaling system.`
 - **Generation rule**:
   - choose exactly one question target for the tick: lexical-bridge when a `random-word`-style disruption is present, loop-health challenge when verbosity/repetition suggest over-explaining, topic-retention check when an `activeTopic` exists but no stronger cue wins, otherwise no question
-  - treat the current `deriveQuestion()` branches in `src/reflection/reflect.ts` as the baseline examples to preserve: `이 단어를 현재 활성 주제와 연결할 수 있는가?`, `지금 루프는 설명보다 질문을 더 만들어내고 있는가?`, `현재 주제({activeTopic})를 다음 루프까지 유지해야 하는가?`
+  - treat the current `buildQuestion()` targets in `src/reflection/reflect.ts` as the baseline examples to preserve: `이 단어를 현재 활성 주제와 연결할 수 있는가?`, `지금 루프는 설명보다 질문을 더 만들어내고 있는가?`, `현재 주제({activeTopic})를 다음 루프까지 유지해야 하는가?`
   - normalize the winning candidate once; do not emit multiple alternatives or a question-plus-explanation bundle
 - **Raw value shape**: one short Korean interrogative string with no newline and no surrounding narrative.
 - **Output constraints**:
@@ -389,7 +403,7 @@ The next local-first tier sits between instant sensors and future external APIs.
   - forbid lists, slashes, semicolon chains, quoted monologue, or multi-question bundles
   - forbid diary-style lead-ins such as `나는`, `지금은`, `오늘은`, or any first-person self-talk before the question
 - **Stimulus / event contract**:
-  - the primary consumer is the existing `TickEvent.question` field; `question-gen` should not invent a second long-form journal surface
+  - the primary consumer is the existing `TickEvent.question` field; `question-gen` should not invent a second long-form journal surface or a duplicate `question-gen` entry inside `TickEvent.stimuli[]`
   - if future observability needs a diagnostic label, keep it shorter than the question itself and avoid duplicating the reflection body inside `TickEvent.stimuli[]`
 - **Reflection interaction**:
   - run after the short reflection body is composed so the loop stays `reflection + one question`, not `reflection + second paragraph`
@@ -400,9 +414,73 @@ The next local-first tier sits between instant sensors and future external APIs.
   - if a generated candidate violates the constraints above, normalize it once and drop it if it still reads like journaling
   - if the upstream reflection is silence-only, either reuse the concise topic-retention form or emit `null`; never add a diary-style recovery paragraph
 - **Local verification path**:
-  - run `pnpm neuro tick --session demo-question` and confirm the emitted `question` is a single short interrogative on the current random-word or introspection branch
-  - run `pnpm neuro inspect events --session demo-question -n 1` and confirm the stored event keeps `question` separate from the long `reflection` body
-  - run `node scripts/verify-question-gen-spec.mjs` and confirm this section mentions `activeTopic`, `selfState`, the knowledge shortness rule, `TickEvent.question`, one-question constraints, anti-journaling rules, and `null` fallback behavior
+  - run `pnpm run test -- tests/question-gen.test.ts tests/session-turn-service.test.ts tests/mcp-session-tools.test.ts` to prove target selection, bounded normalization, packet/event separation, and medium-context packet parity
+  - run `node scripts/verify-question-gen-spec.mjs` and confirm this section still mentions `activeTopic`, `selfState`, the knowledge shortness rule, `TickEvent.question`, one-question constraints, anti-journaling rules, and `null` fallback behavior
+  - run `node scripts/verify-question-gen-runtime.mjs` to prove built runtime code emits one bounded topic-retention or random-word question when warranted and `null` on the sub-minute silence path
+  - use `pnpm neuro inspect events --session demo-question -n 1` only as the read-only drift-debug surface when a live packet/question mismatch needs inspection
+
+## External weather pilot
+
+`weather` is now the first shipped external node. `news` and `web search` remain deferred until the shared external rollout contract is proven further.
+
+### `weather`
+
+- **Source**: `src/sensors/weather.sensor.ts` delegates to `src/core/weather.ts`, which resolves one session weather config through Open-Meteo geocoding and reads one current weather snapshot through Open-Meteo forecast/current APIs.
+- **Cost**: `external`
+- **Why external**: unlike local medium nodes, this path depends on cache-first live network reads and must therefore prove provenance, stale-read reuse, persisted failure state, and low-frequency scheduling before broader external breadth lands.
+- **Configuration surface**:
+  - configure one session with `pnpm neuro weather set --session <sessionId> "<location...>"`
+  - inspect the persisted record with `pnpm neuro inspect weather --session <sessionId>`
+  - the persisted artifact is `data/sessions/<sessionId>/external/weather.json`
+- **Cache / failure contract**:
+  - fresh TTL: 30 minutes
+  - stale-read window: up to 6 hours after `retrievedAt`
+  - failure cooldown: 30 minutes via persisted `retryAfter`
+  - persisted metadata: `lastSuccessAt`, `lastFailureAt`, `failureReason`, `retryAfter`, `consecutiveFailures`
+- **Provenance labels**:
+  - provider: `open-meteo`
+  - normalized location: stable lat/lon + timezone key in the persisted snapshot
+  - human label: resolved place label from geocoding (for example `Seoul, South Korea`)
+  - timing: `observedAt` from the upstream weather payload plus local `retrievedAt`
+  - freshness: `live` vs `stale`
+- **Raw value shape**: one bounded summary string such as `Seoul, South Korea 현재 3.9°C, 코드 1, 바람 2.9km/h [open-meteo live]`.
+- **Stimulus sentence shape**: `날씨 감지: {rawValue}`
+- **Scheduler / loop interaction**:
+  - `weather` only becomes scheduler-eligible once `selfState.externalStimulusDebt` rises above `low`
+  - local medium nodes still outrank external nodes in the same tick
+  - the loop emits at most one non-instant stimulus across medium/external tiers per tick
+  - successful medium or external stimuli reset `externalStimulusDebt` back to `low`
+- **Graceful degradation contract**:
+  - if the session is unconfigured or the stored config is invalid, return no weather stimulus and keep the loop on the existing local branch
+  - if a fresh cache entry exists, reuse it without a network call
+  - if a live fetch fails but a stale snapshot is still inside the 6-hour window, emit the stale labeled snapshot
+  - if retry cooldown is active and no usable stale snapshot exists, skip the node cleanly instead of hammering the upstream API
+- **Local verification path**:
+  - run `pnpm run test -- tests/weather-store.test.ts tests/weather.service.test.ts tests/weather.cli.test.ts tests/weather.runtime.test.ts tests/session-turn-service.test.ts`
+  - run `node scripts/verify-weather-spec.mjs` to confirm this section still pins cache-first weather behavior while keeping `news` and `web search` deferred
+  - run `node scripts/verify-weather-service.mjs` to prove built service code resolves one configured session, writes one live weather snapshot, and later falls back to one stale labeled snapshot after a mocked upstream failure
+  - run `node scripts/verify-weather-runtime.mjs` to prove built loop code emits one bounded configured weather stimulus, reuses stale cache through retry cooldown, and skips an unconfigured control session cleanly
+
+## Session-scoped daily compression loop
+
+Daily compression is now a shipped retention loop, but it remains a separate cadence from realtime ticking.
+
+- **Command surface**: `pnpm neuro compress --session <sessionId>` delegates to `src/core/daily-compression.ts` and returns a bounded JSON result with `written`, `skippedReason`, `digestPath`, `sourceEventCount`, `dialogueCount`, and `lastCompressedAt`.
+- **Cadence**: separate cadence: run at most once per local day for one session. It must not run inside `pnpm neuro tick`, is not a prerequisite for `runTick()`, and must never block the realtime loop.
+- **Inputs**: one local day of persisted session artifacts from `data/sessions/<sessionId>/events.jsonl`, `data/sessions/<sessionId>/state.json`, and `data/sessions/<sessionId>/dialogue.jsonl`.
+- **Generated digest path**: `data/sessions/<sessionId>/memories/daily/YYYY-MM-DD.md`.
+- **Digest shape**: one bounded markdown digest containing a header plus short lines for `active topic`, `recurring nodes`, `carried question`, `dialogue residue`, and `notable stimuli`.
+- **Retention purpose**: reduce medium-term retrieval cost without replaying the whole day as journal text.
+- **Runtime interaction**: the digest is a session-scoped retention artifact, not a new node. Later ticks may let `memory-fragment` reuse the current session's daily digests alongside the shared global memory tree, but never another session's retained output.
+- **Graceful degradation**:
+  - if the session has no events for the local day, return `written: false` with `skippedReason: "no-events"`
+  - if that session already compressed the same local day, return `written: false` with `skippedReason: "already-compressed"`
+  - keep the once-per-day ledger in `state.dailyCompression` so the behavior is inspectable and survives process restarts
+- **Local verification path**:
+  - run `pnpm run test -- tests/daily-memory-store.test.ts tests/daily-compression.service.test.ts tests/daily-compression.cli.test.ts tests/daily-compression.integration.test.ts`
+  - run `node scripts/verify-daily-compression-service.mjs` to prove built service code writes one bounded per-session digest and skips repeated same-local-day runs
+  - run `node scripts/verify-daily-compression-runtime.mjs` to prove the built runtime path covers `compress` → retained digest → later `memory-fragment` reuse without cross-session leakage
+  - run `node scripts/verify-daily-compression-spec.mjs` to confirm this section still pins the shipped session-scoped retention contract
 
 ## Core boundary map
 
