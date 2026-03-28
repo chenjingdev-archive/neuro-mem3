@@ -47,10 +47,20 @@ The CLI is the orchestration and inspection surface for the runtime.
 It should run the loop, list available node definitions, and inspect persisted runtime artifacts.
 It should not become the container for business logic that belongs in core runtime modules.
 
-- `pnpm neuro tick` — run one loop tick
-- `pnpm neuro inspect state` — inspect current runtime state
-- `pnpm neuro inspect events` — inspect recent runtime events
-- `pnpm neuro nodes` — list node definitions
+### Initial command surface
+
+- `pnpm neuro tick` — orchestration entrypoint that runs one loop tick through core modules and prints the resulting event. It may coordinate scheduling, reflection, and persistence, but the command itself should not own those rules.
+- `pnpm neuro nodes` — inspection command that lists the registered node catalogue and its sensor bindings. It should describe available runtime surfaces, not choose or execute business behavior.
+- `pnpm neuro inspect state` — inspection command that reads persisted runtime state and prints it without mutating it.
+- `pnpm neuro inspect events` — inspection command that reads recent persisted tick events and prints them without reinterpreting them.
+
+### CLI boundary rules
+
+- Keep command handlers thin: parse input, call core/storage modules, render output, and exit.
+- Put scheduling, node selection, reflection, and persistence policy in reusable modules below `src/cli.ts`.
+- New commands may orchestrate or inspect existing capabilities, but they should not introduce a second home for runtime rules.
+- Inspection commands should be read-only unless a command is explicitly framed as a mutating runtime operation.
+- If a future command needs non-trivial branching or stateful policy, extract that behavior into a core module first and let the CLI call it.
 
 ## Runtime files
 

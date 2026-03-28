@@ -24,7 +24,7 @@ program
     console.log(JSON.stringify(nodeRegistry, null, 2));
   });
 
-const inspect = program.command('inspect').description('Inspect runtime artifacts');
+const inspect = program.command('inspect').description('Inspect persisted runtime artifacts');
 
 inspect
   .command('state')
