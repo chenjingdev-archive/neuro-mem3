@@ -70,6 +70,92 @@ It should not become the container for business logic that belongs in core runti
 - `data/words.txt` — source list for random words
 - `data/memories/*.md` — optional memory fragments for later sensors/nodes
 
+## Instant node specification
+
+The current instant-tier catalogue is defined in `src/nodes/registry.ts` and executed through `src/core/loop.ts`.
+For every instant node, the loop persists the same event-level envelope in `TickEvent.stimuli[]`:
+
+```ts
+{
+  nodeId: string;
+  title: string;
+  sensorId: string;
+  costTier: 'instant';
+  rawValue: string;
+  stimulus: string;
+}
+```
+
+Each sensor returns `SensorResult` from `src/core/types.ts`:
+
+```ts
+{
+  sensorId: string;
+  value: string;
+  observedAt: string;
+  cached?: boolean;
+}
+```
+
+### `time`
+
+- **Source**: `src/sensors/system-time.sensor.ts` reads `context.now` and derives weekday, `HH:MM`, and day-part (`새벽`/`오전`/`오후`/`저녁`/`밤`).
+- **Cost**: `instant`
+- **Raw value shape**: string formatted as `{weekday} {HH:MM}, {dayPart}`. Example: `토요일 10:40, 오전`.
+- **Stimulus sentence shape**: `지금은 {rawValue}이다.`
+- **Reflection interaction**: contributes concrete temporal grounding to the joined reflection body; it does not change question selection on its own.
+- **Local verification path**:
+  - `pnpm neuro tick` and inspect `stimuli[]` entry where `nodeId === "time"`
+  - confirm `sensorId === "system-time"`, `costTier === "instant"`, and the stimulus starts with `지금은 `
+
+### `recent-dialogue`
+
+- **Source**: `src/sensors/recent-dialogue.sensor.ts` reads `context.dialogue.slice(-3)` from `data/dialogue.jsonl` via `src/storage/dialogue-store.ts`.
+- **Cost**: `instant`
+- **Raw value shape**: either `role: content | role: content | ...` for up to the last 3 messages, or the fallback string `최근 대화가 비어 있다.`
+- **Stimulus sentence shape**: `직전 대화의 잔향: {rawValue}`
+- **Reflection interaction**: contributes recent conversational residue to the joined reflection body; downstream state update also treats this node as a repetition signal by forcing `selfState.repetitionLevel` to `medium` in `src/core/loop.ts`.
+- **Local verification path**:
+  - `pnpm neuro tick` and inspect `stimuli[]` entry where `nodeId === "recent-dialogue"`
+  - confirm `rawValue` is either the fallback string or a pipe-joined list of the latest dialogue entries from `data/dialogue.jsonl`
+  - `pnpm neuro inspect events -n 1` and confirm resulting state shows `recentNodes` including `recent-dialogue`
+
+### `random-word`
+
+- **Source**: `src/sensors/random-word.sensor.ts` reads `data/words.txt` through `context.paths.wordsFile`, trims blank lines, and chooses one entry with `pickRandom()`.
+- **Cost**: `instant`
+- **Raw value shape**: one non-empty string token selected from the local corpus. Example: `threshold`.
+- **Stimulus sentence shape**: `뜬금없는 단어 하나: {rawValue}`
+- **Reflection interaction**: contributes lexical disruption to the joined reflection body and takes precedence in question generation; when present, `src/reflection/reflect.ts` asks `이 단어를 현재 활성 주제와 연결할 수 있는가?`.
+- **Local verification path**:
+  - `pnpm neuro tick` until a `random-word` stimulus appears, then inspect the matching `stimuli[]` entry
+  - confirm `rawValue` exists as an exact line in `data/words.txt`
+  - confirm `question === "이 단어를 현재 활성 주제와 연결할 수 있는가?"` when this node is present
+
+### `introspection`
+
+- **Source**: `src/sensors/introspection.sensor.ts` derives a meta-summary from the last 5 dialogue contents plus `context.state.activeTopic`.
+- **Cost**: `instant`
+- **Raw value shape**: semicolon-delimited string `verbosity={trend}; repetition={level}; activeTopic={topic}` where `trend ∈ {increasing, stable, decreasing}` and `level ∈ {low, medium, high}`.
+- **Stimulus sentence shape**: `내부 상태 점검: {rawValue}`
+- **Reflection interaction**: contributes self-observation to the joined reflection body and, when no `random-word` stimulus is present, drives question generation to `지금 루프는 설명보다 질문을 더 만들어내고 있는가?`.
+- **Local verification path**:
+  - `pnpm neuro tick` and inspect `stimuli[]` entry where `nodeId === "introspection"`
+  - confirm `rawValue` includes the `verbosity=`, `repetition=`, and `activeTopic=` segments
+  - confirm the emitted question matches the introspection question when `random-word` is absent and introspection is present
+
+### `silence`
+
+- **Source**: `src/sensors/silence.sensor.ts` emits a deliberate fallback from `context.now`; the scheduler selects this node only when no other node is chosen.
+- **Cost**: `instant`
+- **Raw value shape**: fixed string `의미 있는 새 자극 없음`
+- **Stimulus sentence shape**: identical to raw value; `src/nodes/registry.ts` returns `result.value` directly.
+- **Reflection interaction**: overrides normal joined reflection composition. When `silence` is present, `src/reflection/reflect.ts` emits `새로운 자극이 충분하지 않다. 억지 해석보다 상태 보존이 낫다.` instead of concatenating stimuli.
+- **Local verification path**:
+  - force or simulate a scheduler path that returns only `silence` and run `pnpm neuro tick`
+  - confirm the sole stimulus has `nodeId === "silence"` and `stimulus === "의미 있는 새 자극 없음"`
+  - confirm `reflection` equals the silence-specific fallback sentence
+
 ## Core boundary map
 
 | Runtime artifact | Owning module boundary | Why it owns it |
