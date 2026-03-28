@@ -49,26 +49,66 @@ It should not become the container for business logic that belongs in core runti
 
 ### Initial command surface
 
-- `pnpm neuro tick` — orchestration entrypoint that runs one loop tick through core modules and prints the resulting event. It may coordinate scheduling, reflection, and persistence, but the command itself should not own those rules.
+- `pnpm neuro tick --session <sessionId>` — orchestration entrypoint that runs one loop tick for one session through core modules and prints the resulting event. It may coordinate scheduling, reflection, and persistence, but the command itself should not own those rules.
+- `pnpm neuro turn --session <sessionId> "<content...>"` — mutating orchestration entrypoint that appends one visible `user`/`assistant` turn, delegates to `src/core/turn.ts`, and prints the bounded `ContextPacket` for that same session.
 - `pnpm neuro nodes` — inspection command that lists the registered node catalogue and its sensor bindings. It should describe available runtime surfaces, not choose or execute business behavior.
-- `pnpm neuro inspect state` — inspection command that reads persisted runtime state and prints it without mutating it.
-- `pnpm neuro inspect events` — inspection command that reads recent persisted tick events and prints them without reinterpreting them.
+- `pnpm neuro inspect state --session <sessionId>` — inspection command that reads persisted runtime state for one session and prints it without mutating it.
+- `pnpm neuro inspect events --session <sessionId> -n 5` — inspection command that reads recent persisted tick events for one session and prints them without reinterpreting them.
 
 ### CLI boundary rules
 
 - Keep command handlers thin: parse input, call core/storage modules, render output, and exit.
-- Put scheduling, node selection, reflection, and persistence policy in reusable modules below `src/cli.ts`.
+- Put scheduling, node selection, reflection, turn orchestration, and persistence policy in reusable modules below `src/cli.ts`.
+- `src/core/turn.ts::runSessionTurn()` owns visible-turn ingest plus bounded packet assembly; the CLI should only pass arguments into it and render the result.
 - New commands may orchestrate or inspect existing capabilities, but they should not introduce a second home for runtime rules.
 - Inspection commands should be read-only unless a command is explicitly framed as a mutating runtime operation.
 - If a future command needs non-trivial branching or stateful policy, extract that behavior into a core module first and let the CLI call it.
 
 ## Runtime files
 
-- `data/state.json` — persisted runtime state
-- `data/events.jsonl` — append-only event log
-- `data/dialogue.jsonl` — local dialogue buffer for the `recent-dialogue` sensor
-- `data/words.txt` — source list for random words
-- `data/memories/*.md` — optional memory fragments for later sensors/nodes
+Mutable runtime artifacts are session-scoped under `data/sessions/<sessionId>/`, while shared read-only assets stay global:
+
+- `data/sessions/<sessionId>/state.json` — persisted runtime state for one session
+- `data/sessions/<sessionId>/events.jsonl` — append-only event log for one session
+- `data/sessions/<sessionId>/dialogue.jsonl` — local dialogue buffer for the `recent-dialogue` sensor in one session
+- `data/words.txt` — shared source list for random words
+- `data/memories/*.md` — shared optional memory fragments for later sensors/nodes
+
+## Session turn contract
+
+`src/core/turn.ts::runSessionTurn()` is the reusable append → load → tick seam for visible turns.
+It validates the session-scoped input, appends one dialogue message, delegates one tick to `src/core/loop.ts::runTickForSession()`, and returns a bounded `ContextPacket` for that same session.
+
+```ts
+{
+  sessionId: string;
+  eventAt: string;
+  recentStimuli: Array<{
+    nodeId: string;
+    title: string;
+    costTier: 'instant' | 'medium' | 'external';
+    stimulus: string;
+  }>;
+  reflection: string;
+  question: string | null;
+  summary: {
+    tickCount: number;
+    activeTopic: string;
+    recentNodeIds: string[];
+    dialogueCount: number;
+  };
+}
+```
+
+The packet intentionally excludes full dialogue history, full event history, raw sensor values, and the entire persisted state blob.
+Use `pnpm neuro inspect state --session <sessionId>` and `pnpm neuro inspect events --session <sessionId> -n 1` when you need the full persisted artifacts instead of the bounded packet.
+
+### Local verification path
+
+- `pnpm neuro turn --session alpha-contract "alpha visible turn"` and confirm the returned packet contains only `sessionId`, `eventAt`, `recentStimuli`, `reflection`, `question`, and `summary`
+- `pnpm neuro turn --session beta-contract "beta visible turn"` and confirm neither packet includes the other session's content
+- inspect `data/sessions/alpha-contract/` and `data/sessions/beta-contract/` to confirm state/event/dialogue files stay isolated per session
+- run `node scripts/verify-session-turn-loop.mjs` to mechanically prove invalid-session rejection, multi-session isolation, and bounded packet output
 
 ## Instant node specification
 
@@ -105,20 +145,21 @@ Each sensor returns `SensorResult` from `src/core/types.ts`:
 - **Stimulus sentence shape**: `지금은 {rawValue}이다.`
 - **Reflection interaction**: contributes concrete temporal grounding to the joined reflection body; it does not change question selection on its own.
 - **Local verification path**:
-  - `pnpm neuro tick` and inspect `stimuli[]` entry where `nodeId === "time"`
+  - `pnpm neuro tick --session demo-time` and inspect the latest `stimuli[]` entry where `nodeId === "time"`
   - confirm `sensorId === "system-time"`, `costTier === "instant"`, and the stimulus starts with `지금은 `
 
 ### `recent-dialogue`
 
-- **Source**: `src/sensors/recent-dialogue.sensor.ts` reads `context.dialogue.slice(-3)` from `data/dialogue.jsonl` via `src/storage/dialogue-store.ts`.
+- **Source**: `src/sensors/recent-dialogue.sensor.ts` reads `context.dialogue.slice(-3)` from `data/sessions/<sessionId>/dialogue.jsonl` via `src/storage/dialogue-store.ts`.
 - **Cost**: `instant`
 - **Raw value shape**: either `role: content | role: content | ...` for up to the last 3 messages, or the fallback string `최근 대화가 비어 있다.`
 - **Stimulus sentence shape**: `직전 대화의 잔향: {rawValue}`
 - **Reflection interaction**: contributes recent conversational residue to the joined reflection body; downstream state update also treats this node as a repetition signal by forcing `selfState.repetitionLevel` to `medium` in `src/core/loop.ts`.
 - **Local verification path**:
-  - `pnpm neuro tick` and inspect `stimuli[]` entry where `nodeId === "recent-dialogue"`
-  - confirm `rawValue` is either the fallback string or a pipe-joined list of the latest dialogue entries from `data/dialogue.jsonl`
-  - `pnpm neuro inspect events -n 1` and confirm resulting state shows `recentNodes` including `recent-dialogue`
+  - `pnpm neuro turn --session demo-dialogue "hello recent dialogue"` to append one visible turn and emit a bounded packet for that session
+  - `pnpm neuro inspect events --session demo-dialogue -n 1` and inspect the latest `stimuli[]` entry where `nodeId === "recent-dialogue"`
+  - confirm `rawValue` is either the fallback string or a pipe-joined list of the latest dialogue entries from `data/sessions/demo-dialogue/dialogue.jsonl`
+  - confirm the stored event state still shows `recentNodes` including `recent-dialogue`
 
 ### `random-word`
 
@@ -128,7 +169,7 @@ Each sensor returns `SensorResult` from `src/core/types.ts`:
 - **Stimulus sentence shape**: `뜬금없는 단어 하나: {rawValue}`
 - **Reflection interaction**: contributes lexical disruption to the joined reflection body and takes precedence in question generation; when present, `src/reflection/reflect.ts` asks `이 단어를 현재 활성 주제와 연결할 수 있는가?`.
 - **Local verification path**:
-  - `pnpm neuro tick` until a `random-word` stimulus appears, then inspect the matching `stimuli[]` entry
+  - `pnpm neuro tick --session demo-random` until a `random-word` stimulus appears, then inspect the matching `stimuli[]` entry
   - confirm `rawValue` exists as an exact line in `data/words.txt`
   - confirm `question === "이 단어를 현재 활성 주제와 연결할 수 있는가?"` when this node is present
 
@@ -140,7 +181,7 @@ Each sensor returns `SensorResult` from `src/core/types.ts`:
 - **Stimulus sentence shape**: `내부 상태 점검: {rawValue}`
 - **Reflection interaction**: contributes self-observation to the joined reflection body and, when no `random-word` stimulus is present, drives question generation to `지금 루프는 설명보다 질문을 더 만들어내고 있는가?`.
 - **Local verification path**:
-  - `pnpm neuro tick` and inspect `stimuli[]` entry where `nodeId === "introspection"`
+  - `pnpm neuro tick --session demo-introspection` and inspect the latest `stimuli[]` entry where `nodeId === "introspection"`
   - confirm `rawValue` includes the `verbosity=`, `repetition=`, and `activeTopic=` segments
   - confirm the emitted question matches the introspection question when `random-word` is absent and introspection is present
 
@@ -152,7 +193,7 @@ Each sensor returns `SensorResult` from `src/core/types.ts`:
 - **Stimulus sentence shape**: identical to raw value; `src/nodes/registry.ts` returns `result.value` directly.
 - **Reflection interaction**: overrides normal joined reflection composition. When `silence` is present, `src/reflection/reflect.ts` emits `새로운 자극이 충분하지 않다. 억지 해석보다 상태 보존이 낫다.` instead of concatenating stimuli.
 - **Local verification path**:
-  - force or simulate a scheduler path that returns only `silence` and run `pnpm neuro tick`
+  - force or simulate a scheduler path that returns only `silence` and run `pnpm neuro tick --session demo-silence`
   - confirm the sole stimulus has `nodeId === "silence"` and `stimulus === "의미 있는 새 자극 없음"`
   - confirm `reflection` equals the silence-specific fallback sentence
 
@@ -215,8 +256,8 @@ The next local-first tier sits between instant sensors and future external APIs.
   - promote a path whose `mtimeMs` advanced after `workspaceSnapshot.lastObservedAt` even before it becomes a committed Git delta, so purely local edits can surface in the loop
   - collapse multiple eligible paths into one workspace digest instead of emitting one stimulus per file
 - **Noise suppression**:
-  - ignore the runtime's own persistence churn in `data/state.json` and `data/events.jsonl`
-  - ignore `data/dialogue.jsonl` for this node because `recent-dialogue` already turns dialogue edits into a dedicated stimulus
+  - ignore the runtime's own persistence churn in `data/sessions/<sessionId>/state.json` and `data/sessions/<sessionId>/events.jsonl`
+  - ignore `data/sessions/<sessionId>/dialogue.jsonl` for this node because `recent-dialogue` already turns dialogue edits into a dedicated stimulus
   - ignore generated or editor-only noise such as `.gsd/`, `dist/`, `node_modules/`, `.DS_Store`, swap files, logs, and temp/cache directories
   - if only ignored paths changed, treat the scan as no meaningful workspace change
 - **No-change / silence behavior**:
@@ -241,7 +282,7 @@ The next local-first tier sits between instant sensors and future external APIs.
 - **Local verification path**:
   - run `node scripts/verify-runtime-boundaries.mjs` and confirm the existing `workspaceSnapshot` ownership in `src/core/types.ts` and `src/storage/state-store.ts` still passes
   - run `node scripts/verify-workspace-change-spec.mjs` and confirm this section mentions Git status, file timestamps, new-file promotion, noise suppression, graceful degradation, and no-change behavior
-  - when implemented later, touch one meaningful path like `README.md` and one ignored path like `data/events.jsonl`, then confirm only the meaningful path appears in the emitted `workspace-change` stimulus
+  - when implemented later, touch one meaningful path like `README.md` and one ignored path like `data/sessions/demo-workspace/events.jsonl`, then confirm only the meaningful path appears in the emitted `workspace-change` stimulus
 
 ### `question-gen`
 
@@ -276,19 +317,19 @@ The next local-first tier sits between instant sensors and future external APIs.
   - if a generated candidate violates the constraints above, normalize it once and drop it if it still reads like journaling
   - if the upstream reflection is silence-only, either reuse the concise topic-retention form or emit `null`; never add a diary-style recovery paragraph
 - **Local verification path**:
-  - run `pnpm neuro tick` and confirm the emitted `question` is a single short interrogative on the current random-word or introspection branch
-  - run `pnpm neuro inspect events -n 1` and confirm the stored event keeps `question` separate from the long `reflection` body
+  - run `pnpm neuro tick --session demo-question` and confirm the emitted `question` is a single short interrogative on the current random-word or introspection branch
+  - run `pnpm neuro inspect events --session demo-question -n 1` and confirm the stored event keeps `question` separate from the long `reflection` body
   - run `node scripts/verify-question-gen-spec.mjs` and confirm this section mentions `activeTopic`, `selfState`, the knowledge shortness rule, `TickEvent.question`, one-question constraints, anti-journaling rules, and `null` fallback behavior
 
 ## Core boundary map
 
 | Runtime artifact | Owning module boundary | Why it owns it |
 |---|---|---|
-| Runtime path resolution | `src/core/paths.ts` | Computes the single canonical file/directory layout under `data/`. |
-| Shared runtime contracts | `src/core/types.ts` | Defines `RuntimeState`, `TickEvent`, `DialogueMessage`, `WorkspaceSnapshot`, node/sensor contracts, and context shape. |
-| State persistence | `src/storage/state-store.ts` | Loads and saves `RuntimeState` to `data/state.json`. |
-| Event persistence | `src/storage/event-log.ts` | Appends and reads `TickEvent` entries from `data/events.jsonl`. |
-| Dialogue persistence | `src/storage/dialogue-store.ts` | Loads `DialogueMessage[]` from `data/dialogue.jsonl` for dialogue-aware sensors. |
+| Runtime path resolution | `src/core/paths.ts` | Computes the single canonical file/directory layout under `data/`, including `data/sessions/<sessionId>/` for mutable artifacts. |
+| Shared runtime contracts | `src/core/types.ts` | Defines `RuntimeState`, `TickEvent`, `DialogueMessage`, `WorkspaceSnapshot`, `ContextPacket`, node/sensor contracts, and context shape. |
+| State persistence | `src/storage/state-store.ts` | Loads and saves `RuntimeState` to `data/sessions/<sessionId>/state.json`. |
+| Event persistence | `src/storage/event-log.ts` | Appends and reads `TickEvent` entries from `data/sessions/<sessionId>/events.jsonl`. |
+| Dialogue persistence | `src/storage/dialogue-store.ts` | Loads `DialogueMessage[]` from `data/sessions/<sessionId>/dialogue.jsonl` for dialogue-aware sensors. |
 | Registered node catalogue | `src/nodes/registry.ts` | Owns the list of runnable nodes and binds each node to one sensor. |
 | Sensor acquisition | `src/sensors/*.sensor.ts` | Each sensor file owns one concrete acquisition rule and returns `SensorResult`. |
 | Words corpus surface | `src/core/paths.ts` → `data/words.txt`, consumed by `src/sensors/random-word.sensor.ts` | Path ownership stays central; sensor ownership stays on reading/parsing the corpus. |
@@ -328,3 +369,5 @@ tick
 - Silence is a valid node result, not an error case or missing data.
 - Reflection stays short; this is a loop engine, not a journaling system.
 - Memory is one possible input source, not the product definition.
+y is one possible input source, not the product definition.
+duct definition.
