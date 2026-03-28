@@ -14,11 +14,13 @@
     "check": "tsc -p tsconfig.json --noEmit"
   },
   "dependencies": {
-    "commander": "^14.0.1"
+    "@modelcontextprotocol/sdk": "^1.28.0",
+    "commander": "^14.0.1",
+    "zod": "^4.3.6"
   },
   "devDependencies": {
+    "@types/node": "^24.6.0",
     "tsx": "^4.20.6",
-    "typescript": "^5.9.2",
-    "@types/node": "^24.6.0"
+    "typescript": "^5.9.2"
   }
 }
