@@ -14,6 +14,7 @@ import {
   handleCommitTool,
   handleInspectTool,
   handlePrepareTool,
+  sessionToolDefinitions,
 } from '../src/mcp/tools.js';
 
 async function createTempRoot(): Promise<string> {
@@ -35,6 +36,16 @@ async function readSessionFiles(rootDir: string, sessionId: string): Promise<Rec
 
   return Object.fromEntries(entries);
 }
+
+test('tool definitions expose exactly prepare, commit, and inspect', () => {
+  assert.deepEqual(Object.keys(sessionToolDefinitions).sort(), ['commit', 'inspect', 'prepare']);
+  assert.deepEqual(
+    Object.values(sessionToolDefinitions)
+      .map((definition) => definition.name)
+      .sort(),
+    ['commit', 'inspect', 'prepare'],
+  );
+});
 
 test('prepare and inspect stay read-only for a fresh session and return empty context', async (t) => {
   const rootDir = await createTempRoot();

@@ -1,3 +1,4 @@
+import type { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { getRuntimePaths, validateSessionId } from '../core/paths.js';
 import { prepareSessionTurn, runSessionTurn } from '../core/turn.js';
 import type { RunSessionTurnOptions } from '../core/turn.js';
@@ -70,6 +71,18 @@ function normalizeToolSessionId(toolName: string, sessionId: string): string {
   } catch (error) {
     throw toolError(toolName, 'input invalid', error);
   }
+}
+
+function createStructuredToolResult<T extends Record<string, unknown>>(output: T) {
+  return {
+    content: [
+      {
+        type: 'text' as const,
+        text: JSON.stringify(output, null, 2),
+      },
+    ],
+    structuredContent: output,
+  };
 }
 
 export async function handlePrepareTool(
@@ -147,6 +160,12 @@ export const sessionToolDefinitions = {
     name: 'prepare',
     title: 'Prepare Session Context',
     description: 'Read the latest bounded session packet without mutating runtime files.',
+    annotations: {
+      readOnlyHint: true,
+      destructiveHint: false,
+      idempotentHint: true,
+      openWorldHint: false,
+    },
     inputSchema: prepareToolInputSchema,
     outputSchema: prepareToolOutputSchema,
     handler: handlePrepareTool,
@@ -155,6 +174,12 @@ export const sessionToolDefinitions = {
     name: 'commit',
     title: 'Commit Visible Turn',
     description: 'Persist one visible turn, run the session loop, and return the latest bounded packet.',
+    annotations: {
+      readOnlyHint: false,
+      destructiveHint: true,
+      idempotentHint: false,
+      openWorldHint: false,
+    },
     inputSchema: commitToolInputSchema,
     outputSchema: commitToolOutputSchema,
     handler: handleCommitTool,
@@ -163,8 +188,53 @@ export const sessionToolDefinitions = {
     name: 'inspect',
     title: 'Inspect Session Artifacts',
     description: 'Read persisted state or recent events for one session without mutating runtime files.',
+    annotations: {
+      readOnlyHint: true,
+      destructiveHint: false,
+      idempotentHint: true,
+      openWorldHint: false,
+    },
     inputSchema: inspectToolInputSchema,
     outputSchema: inspectToolOutputSchema,
     handler: handleInspectTool,
   },
 } as const;
+
+export function registerSessionTools(server: McpServer, options: SessionToolHandlerOptions = {}): void {
+  const { prepare, commit, inspect } = sessionToolDefinitions;
+
+  server.registerTool(
+    prepare.name,
+    {
+      title: prepare.title,
+      description: prepare.description,
+      annotations: prepare.annotations,
+      inputSchema: prepare.inputSchema,
+      outputSchema: prepare.outputSchema,
+    },
+    async (input) => createStructuredToolResult(await prepare.handler(input, options)),
+  );
+
+  server.registerTool(
+    commit.name,
+    {
+      title: commit.title,
+      description: commit.description,
+      annotations: commit.annotations,
+      inputSchema: commit.inputSchema,
+      outputSchema: commit.outputSchema,
+    },
+    async (input) => createStructuredToolResult(await commit.handler(input, options)),
+  );
+
+  server.registerTool(
+    inspect.name,
+    {
+      title: inspect.title,
+      description: inspect.description,
+      annotations: inspect.annotations,
+      inputSchema: inspect.inputSchema,
+    },
+    async (input) => createStructuredToolResult(await inspect.handler(input, options)),
+  );
+}
