@@ -60,6 +60,23 @@ It should not become the container for business logic that belongs in core runti
 - `data/words.txt` — source list for random words
 - `data/memories/*.md` — optional memory fragments for later sensors/nodes
 
+## Core boundary map
+
+| Runtime artifact | Owning module boundary | Why it owns it |
+|---|---|---|
+| Runtime path resolution | `src/core/paths.ts` | Computes the single canonical file/directory layout under `data/`. |
+| Shared runtime contracts | `src/core/types.ts` | Defines `RuntimeState`, `TickEvent`, `DialogueMessage`, `WorkspaceSnapshot`, node/sensor contracts, and context shape. |
+| State persistence | `src/storage/state-store.ts` | Loads and saves `RuntimeState` to `data/state.json`. |
+| Event persistence | `src/storage/event-log.ts` | Appends and reads `TickEvent` entries from `data/events.jsonl`. |
+| Dialogue persistence | `src/storage/dialogue-store.ts` | Loads `DialogueMessage[]` from `data/dialogue.jsonl` for dialogue-aware sensors. |
+| Registered node catalogue | `src/nodes/registry.ts` | Owns the list of runnable nodes and binds each node to one sensor. |
+| Sensor acquisition | `src/sensors/*.sensor.ts` | Each sensor file owns one concrete acquisition rule and returns `SensorResult`. |
+| Words corpus surface | `src/core/paths.ts` → `data/words.txt`, consumed by `src/sensors/random-word.sensor.ts` | Path ownership stays central; sensor ownership stays on reading/parsing the corpus. |
+| Memory fragment surface | `src/core/paths.ts` → `data/memories/` | The path is reserved now so later memory sensors land in a known place without redefining storage layout. |
+| Workspace snapshot slot | `src/core/types.ts` + `src/storage/state-store.ts` | The shape lives in core types; persistence lives in the state store as part of `RuntimeState`. |
+
+This leaves one owner per runtime artifact. When a new sensor or store is added, it should extend one of these boundaries rather than invent a second source of truth.
+
 ## Architecture
 
 ```txt

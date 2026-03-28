@@ -16,6 +16,8 @@ function nextState(previous: RuntimeState, chosenNodeIds: string[], reflection: 
     tickCount: previous.tickCount + 1,
     activeTopic: previous.activeTopic,
     recentNodes: chosenNodeIds,
+    recentSensorRuns: previous.recentSensorRuns,
+    workspaceSnapshot: previous.workspaceSnapshot,
     selfState: {
       verbosityTrend,
       repetitionLevel,
