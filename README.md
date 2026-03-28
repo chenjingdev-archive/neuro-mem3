@@ -243,6 +243,43 @@ The next local-first tier sits between instant sensors and future external APIs.
   - run `node scripts/verify-workspace-change-spec.mjs` and confirm this section mentions Git status, file timestamps, new-file promotion, noise suppression, graceful degradation, and no-change behavior
   - when implemented later, touch one meaningful path like `README.md` and one ignored path like `data/events.jsonl`, then confirm only the meaningful path appears in the emitted `workspace-change` stimulus
 
+### `question-gen`
+
+- **Source**: planned local question builder that reads `context.state.activeTopic`, `context.state.selfState`, the current tick's chosen stimuli, and the short reflection draft produced in `src/reflection/reflect.ts`. It should stay in-process and must not call an LLM, network API, or a second retrieval pipeline.
+- **Cost**: `medium`
+- **Why medium**: the node does not fetch external data, but it still has to synthesize several local signals into one bounded question candidate and should not run on every tick just because the runtime has a `question` slot.
+- **Input boundary**:
+  - use `context.state.activeTopic` as the primary anchor for topical continuity
+  - use `context.state.selfState.verbosityTrend` and `context.state.selfState.repetitionLevel` as loop-health signals
+  - use the already selected stimuli plus the short reflection draft from `src/reflection/reflect.ts` instead of rereading full dialogue or memory sources directly
+  - inherit the shortness rule already recorded in `.gsd/KNOWLEDGE.md`: `Reflection outputs should stay short; this is a loop engine, not a journaling system.`
+- **Generation rule**:
+  - choose exactly one question target for the tick: lexical-bridge when a `random-word`-style disruption is present, loop-health challenge when verbosity/repetition suggest over-explaining, topic-retention check when an `activeTopic` exists but no stronger cue wins, otherwise no question
+  - treat the current `deriveQuestion()` branches in `src/reflection/reflect.ts` as the baseline examples to preserve: `이 단어를 현재 활성 주제와 연결할 수 있는가?`, `지금 루프는 설명보다 질문을 더 만들어내고 있는가?`, `현재 주제({activeTopic})를 다음 루프까지 유지해야 하는가?`
+  - normalize the winning candidate once; do not emit multiple alternatives or a question-plus-explanation bundle
+- **Raw value shape**: one short Korean interrogative string with no newline and no surrounding narrative.
+- **Output constraints**:
+  - emit exactly one question or `null`
+  - keep it to a single sentence that ends with `?`
+  - hard-cap it to one short clause or roughly 90 characters after interpolation
+  - forbid lists, slashes, semicolon chains, quoted monologue, or multi-question bundles
+  - forbid diary-style lead-ins such as `나는`, `지금은`, `오늘은`, or any first-person self-talk before the question
+- **Stimulus / event contract**:
+  - the primary consumer is the existing `TickEvent.question` field; `question-gen` should not invent a second long-form journal surface
+  - if future observability needs a diagnostic label, keep it shorter than the question itself and avoid duplicating the reflection body inside `TickEvent.stimuli[]`
+- **Reflection interaction**:
+  - run after the short reflection body is composed so the loop stays `reflection + one question`, not `reflection + second paragraph`
+  - use the question to sharpen or redirect the next loop, not to append more autobiographical prose
+  - when reflection is already at risk of over-explaining, prefer the shortest viable interrogative over a richer summary
+- **Graceful degradation contract**:
+  - if there is no `activeTopic` and no meaningful local cue, return `null` instead of generic filler
+  - if a generated candidate violates the constraints above, normalize it once and drop it if it still reads like journaling
+  - if the upstream reflection is silence-only, either reuse the concise topic-retention form or emit `null`; never add a diary-style recovery paragraph
+- **Local verification path**:
+  - run `pnpm neuro tick` and confirm the emitted `question` is a single short interrogative on the current random-word or introspection branch
+  - run `pnpm neuro inspect events -n 1` and confirm the stored event keeps `question` separate from the long `reflection` body
+  - run `node scripts/verify-question-gen-spec.mjs` and confirm this section mentions `activeTopic`, `selfState`, the knowledge shortness rule, `TickEvent.question`, one-question constraints, anti-journaling rules, and `null` fallback behavior
+
 ## Core boundary map
 
 | Runtime artifact | Owning module boundary | Why it owns it |

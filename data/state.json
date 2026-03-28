@@ -1,9 +1,11 @@
 {
-  "lastTickAt": "2026-03-28T02:04:37.421Z",
-  "tickCount": 3,
+  "lastTickAt": "2026-03-28T02:21:11.881Z",
+  "tickCount": 5,
   "activeTopic": "sensor-driven context runtime",
   "recentNodes": [
-    "silence"
+    "time",
+    "recent-dialogue",
+    "introspection"
   ],
   "recentSensorRuns": [
     {
@@ -25,7 +27,7 @@
     "lastObservedAt": null
   },
   "selfState": {
-    "verbosityTrend": "decreasing",
+    "verbosityTrend": "increasing",
     "repetitionLevel": "medium",
     "externalStimulusDebt": "low"
   }
