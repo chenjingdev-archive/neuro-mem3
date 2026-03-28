@@ -142,7 +142,13 @@ export const inspectEventsToolInputSchema = z
   })
   .strict();
 
-export const inspectToolInputSchema = z.discriminatedUnion('target', [inspectStateToolInputSchema, inspectEventsToolInputSchema]);
+export const inspectToolInputSchema = z
+  .object({
+    sessionId: nonBlankSessionIdSchema,
+    target: z.enum(['state', 'events']),
+    limit: inspectEventsLimitSchema.optional(),
+  })
+  .strict();
 
 export const inspectStateToolOutputSchema = z
   .object({

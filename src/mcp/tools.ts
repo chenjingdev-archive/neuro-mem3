@@ -130,6 +130,10 @@ export async function handleInspectTool(
   const parsed = parseToolInput<InspectToolInput>('inspect', inspectToolInputSchema, input);
   const sessionId = normalizeToolSessionId('inspect', parsed.sessionId);
 
+  if (parsed.target === 'state' && parsed.limit !== undefined) {
+    throw toolError('inspect', 'input invalid', 'limit is only allowed when target="events".');
+  }
+
   try {
     const paths = getRuntimePaths(sessionId, { rootDir: options.rootDir });
 
