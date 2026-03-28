@@ -1,7 +1,13 @@
-import { appendFile, readFile } from 'node:fs/promises';
+import { appendFile, mkdir, readFile } from 'node:fs/promises';
+import path from 'node:path';
 import type { RuntimePaths, TickEvent } from '../core/types.js';
 
+async function ensureParentDirectory(filePath: string): Promise<void> {
+  await mkdir(path.dirname(filePath), { recursive: true });
+}
+
 export async function appendEvent(paths: RuntimePaths, event: TickEvent): Promise<void> {
+  await ensureParentDirectory(paths.eventsFile);
   await appendFile(paths.eventsFile, JSON.stringify(event) + '\n', 'utf8');
 }
 

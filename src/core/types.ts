@@ -1,8 +1,13 @@
 export type CostTier = 'instant' | 'medium' | 'external';
 
+export type SessionId = string;
+
 export type RuntimePaths = {
   rootDir: string;
   dataDir: string;
+  sessionsDir: string;
+  sessionId: SessionId;
+  sessionDir: string;
   stateFile: string;
   eventsFile: string;
   dialogueFile: string;
