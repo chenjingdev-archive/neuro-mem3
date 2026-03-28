@@ -48,6 +48,15 @@ export type DialogueMessage = {
   createdAt: string;
 };
 
+export type VisibleTurnRole = Extract<DialogueMessage['role'], 'user' | 'assistant'>;
+
+export type VisibleTurnInput = {
+  sessionId: SessionId;
+  role: VisibleTurnRole;
+  content: string;
+  createdAt?: string;
+};
+
 export type SensorResult = {
   sensorId: string;
   value: string;
@@ -88,6 +97,29 @@ export type TickEvent = {
   reflection: string;
   question: string | null;
   state: RuntimeState;
+};
+
+export type ContextPacketStimulus = {
+  nodeId: string;
+  title: string;
+  costTier: CostTier;
+  stimulus: string;
+};
+
+export type ContextPacketSummary = {
+  tickCount: number;
+  activeTopic: string;
+  recentNodeIds: string[];
+  dialogueCount: number;
+};
+
+export type ContextPacket = {
+  sessionId: SessionId;
+  eventAt: string;
+  recentStimuli: ContextPacketStimulus[];
+  reflection: string;
+  question: string | null;
+  summary: ContextPacketSummary;
 };
 
 export type RuntimeContext = {

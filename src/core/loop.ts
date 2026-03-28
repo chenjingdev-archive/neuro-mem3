@@ -1,11 +1,18 @@
 import { chooseNodes } from './scheduler.js';
-import { nodeRegistry } from '../nodes/registry.js';
 import { getRuntimePaths } from './paths.js';
-import { loadState, saveState } from '../storage/state-store.js';
+import { nodeRegistry } from '../nodes/registry.js';
 import { loadDialogue } from '../storage/dialogue-store.js';
 import { appendEvent } from '../storage/event-log.js';
+import { loadState, saveState } from '../storage/state-store.js';
 import { buildReflection } from '../reflection/reflect.js';
-import type { RuntimeContext, RuntimeState, StimulusResult, TickEvent } from './types.js';
+import type { DialogueMessage, RuntimeContext, RuntimePaths, RuntimeState, StimulusResult, TickEvent } from './types.js';
+
+export type RunTickForSessionInput = {
+  paths: RuntimePaths;
+  state: RuntimeState;
+  dialogue: DialogueMessage[];
+  now?: Date;
+};
 
 function nextState(previous: RuntimeState, chosenNodeIds: string[], reflection: string, now: Date): RuntimeState {
   const verbosityTrend = reflection.length > 180 ? 'increasing' : reflection.length > 80 ? 'stable' : 'decreasing';
@@ -26,12 +33,12 @@ function nextState(previous: RuntimeState, chosenNodeIds: string[], reflection: 
   };
 }
 
-export async function runTick(): Promise<TickEvent> {
-  const paths = getRuntimePaths();
-  const state = await loadState(paths);
-  const dialogue = await loadDialogue(paths);
-  const now = new Date();
-
+export async function runTickForSession({
+  paths,
+  state,
+  dialogue,
+  now = new Date(),
+}: RunTickForSessionInput): Promise<TickEvent> {
   const context: RuntimeContext = {
     now,
     paths,
@@ -71,4 +78,10 @@ export async function runTick(): Promise<TickEvent> {
 
   await appendEvent(paths, event);
   return event;
+}
+
+export async function runTick(sessionId?: string): Promise<TickEvent> {
+  const paths = getRuntimePaths(sessionId);
+  const [state, dialogue] = await Promise.all([loadState(paths), loadDialogue(paths)]);
+  return runTickForSession({ paths, state, dialogue });
 }
