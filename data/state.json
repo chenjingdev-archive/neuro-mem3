@@ -1,0 +1,34 @@
+{
+  "lastTickAt": "2026-03-28T01:40:44.956Z",
+  "tickCount": 1,
+  "activeTopic": "sensor-driven context runtime",
+  "recentNodes": [
+    "time",
+    "recent-dialogue",
+    "introspection"
+  ],
+  "recentSensorRuns": [
+    {
+      "sensorId": "system-time",
+      "observedAt": "2026-03-28T01:40:44.956Z"
+    },
+    {
+      "sensorId": "recent-dialogue",
+      "observedAt": "2026-03-28T01:40:44.956Z"
+    },
+    {
+      "sensorId": "introspection",
+      "observedAt": "2026-03-28T01:40:44.956Z"
+    }
+  ],
+  "workspaceSnapshot": {
+    "changedFiles": [],
+    "untrackedFiles": [],
+    "lastObservedAt": null
+  },
+  "selfState": {
+    "verbosityTrend": "increasing",
+    "repetitionLevel": "medium",
+    "externalStimulusDebt": "low"
+  }
+}

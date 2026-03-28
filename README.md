@@ -1,0 +1,93 @@
+# neuro-mem
+
+A local-first sensor-driven context runtime for context engineering.
+
+## Product framing
+
+`neuro-mem` is not a note app and not a memory product with sensors bolted on later.
+It is a runtime that turns selected sensor inputs into short reflective context.
+
+The project model is fixed around four concepts:
+
+- **Node** = a stimulus category the runtime may ask for
+- **Sensor** = the concrete source and acquisition rule that resolves a node into data
+- **Loop** = choose nodes → run sensors → build stimulus → reflect → persist state + events
+- **Silence** = an intentional outcome when no meaningful new stimulus should be emitted
+
+This framing matters because memory is only one possible sensor input. The top-level product abstraction is the runtime loop, not a notebook.
+
+## Examples of nodes
+
+- time
+- recent-dialogue
+- random-word
+- introspection
+- memory-fragment
+- workspace-change
+- question-gen
+- silence
+
+## MVP
+
+The first version is a local CLI runtime with:
+
+- node registry
+- sensor interface
+- cost tiers (`instant`, `medium`, `external`)
+- scheduler
+- state file
+- event log
+- basic nodes: `time`, `recent-dialogue`, `random-word`, `introspection`, `silence`
+
+Cost tiers are first-class scheduling inputs. They are not decorative metadata.
+
+## CLI surface
+
+The CLI is the orchestration and inspection surface for the runtime.
+It should run the loop, list available node definitions, and inspect persisted runtime artifacts.
+It should not become the container for business logic that belongs in core runtime modules.
+
+- `pnpm neuro tick` — run one loop tick
+- `pnpm neuro inspect state` — inspect current runtime state
+- `pnpm neuro inspect events` — inspect recent runtime events
+- `pnpm neuro nodes` — list node definitions
+
+## Runtime files
+
+- `data/state.json` — persisted runtime state
+- `data/events.jsonl` — append-only event log
+- `data/dialogue.jsonl` — local dialogue buffer for the `recent-dialogue` sensor
+- `data/words.txt` — source list for random words
+- `data/memories/*.md` — optional memory fragments for later sensors/nodes
+
+## Architecture
+
+```txt
+src/
+  cli/
+  core/
+  nodes/
+  sensors/
+  reflection/
+  storage/
+  utils/
+```
+
+## Loop shape
+
+```txt
+tick
+→ choose nodes
+→ run sensors
+→ build stimulus text
+→ create short reflection
+→ persist updated state
+→ append event log
+```
+
+## Boundary rules
+
+- Nodes and sensors are separate concepts and should stay separate in code and docs.
+- Silence is a valid node result, not an error case or missing data.
+- Reflection stays short; this is a loop engine, not a journaling system.
+- Memory is one possible input source, not the product definition.
