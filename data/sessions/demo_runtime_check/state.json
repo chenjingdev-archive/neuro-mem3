@@ -1,0 +1,68 @@
+{
+  "lastTickAt": "2026-03-28T19:25:10.000Z",
+  "tickCount": 3,
+  "activeTopic": "sensor-driven context runtime",
+  "recentNodes": [
+    "time",
+    "recent-dialogue",
+    "introspection",
+    "weather"
+  ],
+  "recentSensorRuns": [
+    {
+      "sensorId": "system-time",
+      "observedAt": "2026-03-28T19:21:04.476Z"
+    },
+    {
+      "sensorId": "recent-dialogue",
+      "observedAt": "2026-03-28T19:21:04.476Z"
+    },
+    {
+      "sensorId": "introspection",
+      "observedAt": "2026-03-28T19:21:04.476Z"
+    },
+    {
+      "sensorId": "workspace-change",
+      "observedAt": "2026-03-28T19:21:04.476Z"
+    },
+    {
+      "sensorId": "memory-fragment",
+      "observedAt": "2026-03-28T19:21:04.476Z"
+    },
+    {
+      "sensorId": "silence",
+      "observedAt": "2026-03-28T19:21:06.973Z"
+    },
+    {
+      "sensorId": "system-time",
+      "observedAt": "2026-03-28T19:25:10.000Z"
+    },
+    {
+      "sensorId": "recent-dialogue",
+      "observedAt": "2026-03-28T19:25:10.000Z"
+    },
+    {
+      "sensorId": "introspection",
+      "observedAt": "2026-03-28T19:25:10.000Z"
+    },
+    {
+      "sensorId": "weather",
+      "observedAt": "2026-03-28T19:25:10.000Z"
+    }
+  ],
+  "workspaceSnapshot": {
+    "changedFiles": [],
+    "untrackedFiles": [],
+    "lastObservedAt": "2026-03-28T19:21:04.476Z"
+  },
+  "dailyCompression": {
+    "lastCompressedLocalDay": "2026-03-29",
+    "lastCompressedAt": "2026-03-28T19:21:06.367Z",
+    "lastDigestRelativePath": "data/sessions/demo_runtime_check/memories/daily/2026-03-29.md"
+  },
+  "selfState": {
+    "verbosityTrend": "increasing",
+    "repetitionLevel": "medium",
+    "externalStimulusDebt": "low"
+  }
+}

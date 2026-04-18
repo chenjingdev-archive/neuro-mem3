@@ -1,0 +1,32 @@
+{
+  "config": {
+    "label": "Seoul, South Korea",
+    "latitude": 37.566,
+    "longitude": 126.9784,
+    "timezone": "Asia/Seoul",
+    "countryCode": "KR",
+    "query": "Seoul"
+  },
+  "snapshot": {
+    "provider": "open-meteo",
+    "normalizedLocation": "37.5660,126.9784:asia/seoul",
+    "label": "Seoul, South Korea",
+    "latitude": 37.55,
+    "longitude": 127,
+    "timezone": "Asia/Seoul",
+    "observedAt": "2026-03-28T19:15:00.000Z",
+    "retrievedAt": "2026-03-28T19:25:10.000Z",
+    "isStale": false,
+    "summary": "Seoul, South Korea 현재 2.9°C, 코드 3, 바람 1.3km/h [open-meteo live]",
+    "temperatureC": 2.9,
+    "weatherCode": 3,
+    "windSpeedKph": 1.3
+  },
+  "metadata": {
+    "lastSuccessAt": "2026-03-28T19:25:10.000Z",
+    "lastFailureAt": null,
+    "failureReason": null,
+    "retryAfter": null,
+    "consecutiveFailures": 0
+  }
+}
